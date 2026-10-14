@@ -2487,6 +2487,18 @@ ml_get_decrementer(void)
 	return dec;
 }
 
+#if defined(MT6781)
+/*
+ * Open Mapple: arm_vm_init() calls this unconditionally; Apple's definition (it
+ * enters the PPL/monitor) ships only in the closed per-SoC library. There is
+ * no monitor on MT6781.
+ */
+void
+ml_enable_monitor(void)
+{
+}
+#endif /* MT6781 */
+
 boolean_t
 ml_get_timer_pending(void)
 {
