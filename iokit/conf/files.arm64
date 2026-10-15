@@ -8,3 +8,5 @@ iokit/Kernel/arm/AppleARMSMP.cpp    					optional iokitcpp
 
 # tightbeamc generated implementation files
 ./Exclaves/IOService.tightbeam.c		optional iokitcpp config_exclaves
+# MT6781 device-tree platform (empty translation unit on other boards)
+iokit/Kernel/arm/MapplePlatformExpert.cpp                         optional iokitcpp
