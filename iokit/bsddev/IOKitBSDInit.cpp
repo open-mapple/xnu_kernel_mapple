@@ -790,6 +790,24 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
 		}
 	}
 
+#if defined(ARM64_BOARD_CONFIG_MT6781)
+//
+//	root on a GPT partition of the internal UFS (bsd/dev/mapple_ufs.c)
+//
+	if (strcmp(rdBootVar, "ufsroot0") == 0) {
+		extern int mapple_ufs_rootdev(dev_t *dev);
+		OSSafeReleaseNULL(matching);
+		int ufs_error = mapple_ufs_rootdev(root);
+		if (ufs_error) {
+			panic("IOFindBSDRoot: MT6781 UFS root %s unavailable: %d", rdBootVar, ufs_error);
+		}
+		strlcpy(rootName, rdBootVar, rootNameSize);
+		IOLog("BSD root: %s, major %d, minor %d\n", rootName, major(*root), minor(*root));
+		*oflags = 0;
+		goto iofrootx;
+	}
+#endif
+
 //
 //	Now check if we are trying to root on a memory device
 //
