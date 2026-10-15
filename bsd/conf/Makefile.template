@@ -44,6 +44,15 @@ CFLAGS+= -include meta_features.h -DDRIVER_PRIVATE \
         -Warray-bounds-pointer-arithmetic
 SFLAGS+= -include meta_features.h
 
+# This provider is built into MT6781; other boards use their normal kext.
+ifeq ($(CURRENT_MACHINE_CONFIG),MT6781)
+KPTHREAD_ROOT = $(SRCROOT)/bsd/pthread/libpthread_staged
+KPTHREAD_INC = -I$(KPTHREAD_ROOT) -I$(KPTHREAD_ROOT)/private -I$(KPTHREAD_ROOT)/include
+kpthread_init.o_INCFLAGS = $(KPTHREAD_INC)
+kpthread_support.o_INCFLAGS = $(KPTHREAD_INC)
+kpthread_synch.o_INCFLAGS = $(KPTHREAD_INC)
+endif
+
 #
 # Directories for mig generated files
 #
