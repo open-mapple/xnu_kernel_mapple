@@ -391,6 +391,49 @@ bsd/kern/kern_credential.c		standard
 bsd/kern/kern_crossarch.c		standard
 bsd/kern/kern_cs.c			standard
 bsd/kern/amfi_stub.c			standard
+
+# Apple OSS hfs-627.100.6, staged by xnu/patches/0026-stage-hfs.sh
+bsd/hfs_staged/core/BTree.c		optional hfs_staged
+bsd/hfs_staged/core/BTreeAllocate.c		optional hfs_staged
+bsd/hfs_staged/core/BTreeMiscOps.c		optional hfs_staged
+bsd/hfs_staged/core/BTreeNodeOps.c		optional hfs_staged
+bsd/hfs_staged/core/BTreeNodeReserve.c		optional hfs_staged
+bsd/hfs_staged/core/BTreeScanner.c		optional hfs_staged
+bsd/hfs_staged/core/BTreeTreeOps.c		optional hfs_staged
+bsd/hfs_staged/core/BTreeWrapper.c		optional hfs_staged
+bsd/hfs_staged/core/CatalogUtilities.c		optional hfs_staged
+bsd/hfs_staged/core/FileExtentMapping.c		optional hfs_staged
+bsd/hfs_staged/core/FileIDsServices.c		optional hfs_staged
+bsd/hfs_staged/core/MacOSStubs.c		optional hfs_staged
+bsd/hfs_staged/core/UnicodeWrappers.c		optional hfs_staged
+bsd/hfs_staged/core/VolumeAllocation.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_attrlist.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_btreeio.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_catalog.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_chash.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_cnode.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_cprotect.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_endian.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_extents.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_fsinfo.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_hotfiles.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_journal.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_link.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_lookup.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_notification.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_quota.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_readwrite.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_resize.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_search.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_vfsops.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_vfsutils.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_vnops.c		optional hfs_staged
+bsd/hfs_staged/core/hfs_xattr.c		optional hfs_staged
+bsd/hfs_staged/core/rangelist.c		optional hfs_staged
+bsd/hfs_staged/hfs_encodings/hfs_encodinghint.c		optional hfs_staged
+bsd/hfs_staged/hfs_encodings/hfs_encodings.c		optional hfs_staged
+bsd/hfs_staged/hfs_staged_iokit.c		optional hfs_staged
+
 bsd/kern/kern_csr.c			optional config_csr
 bsd/kern/kern_debug.c			standard
 bsd/kern/kern_symfile.c			standard

@@ -698,6 +698,12 @@ bsd_init(void)
 	bsd_init_kprintf("calling vfsinit\n");
 	vfsinit();
 
+#if HFS_STAGED
+	/* HFS is built in on register it like its kext would, before mounting root. */
+	extern void hfs_staged_register(void);
+	hfs_staged_register();
+#endif
+
 #if CONFIG_PROC_UUID_POLICY
 	/* Initial proc_uuid_policy subsystem */
 	bsd_init_kprintf("calling proc_uuid_policy_init()\n");
