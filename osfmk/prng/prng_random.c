@@ -279,6 +279,139 @@ early_random_init(void)
 	cc_clear(sizeof(nonce), &nonce);
 	cc_clear(sizeof(earlyseed), earlyseed);
 }
+#if defined(MT6781)
+/*
+ * The corecrypto kext normally installs the kernel PRNG. MT6781 has no such
+ * kext: use the built-in HMAC-SHA256 DRBG, just as early_random does. A
+ * single mutex serializes generation and reseeding across all CPUs. This
+ * favors a small, auditable bring-up implementation over per-CPU scaling.
+ * This registers only the PRNG, not the unrelated g_crypto_funcs table.
+ */
+#include <kern/startup.h>
+
+static LCK_GRP_DECLARE(mapple_prng_group, "mapple-prng");
+static LCK_MTX_DECLARE(mapple_prng_lock, &mapple_prng_group);
+static struct cckprng_ctx mapple_prng_ctx;
+static const struct ccdrbg_nisthmac_custom mapple_prng_custom = {
+	.di = &ccsha256_ltc_di,
+	.strictFIPS = 0,
+};
+static cckprng_getentropy mapple_getentropy;
+static void *mapple_getentropy_arg;
+static unsigned mapple_max_ngens;
+static bool mapple_generators[MAX_CPUS];
+
+static struct ccdrbg_state *
+mapple_prng_state(struct cckprng_ctx *ctx)
+{
+	return (struct ccdrbg_state *)ctx->drbg_state;
+}
+
+static void
+mapple_prng_check(int status)
+{
+	if (status != CCDRBG_STATUS_OK) {
+		panic("MT6781 HMAC DRBG error %d", status);
+	}
+}
+
+static void
+mapple_prng_init_with_getentropy(struct cckprng_ctx *ctx, unsigned max_ngens,
+    size_t seed_nbytes, const void *seed, size_t nonce_nbytes, const void *nonce,
+    cckprng_getentropy getentropy, void *getentropy_arg)
+{
+	assert(max_ngens > 0 && max_ngens <= MAX_CPUS);
+	ccdrbg_factory_nisthmac(&ctx->drbg_info, &mapple_prng_custom);
+	assert(ctx->drbg_info.size <= sizeof(ctx->drbg_state));
+	const char ps[] = "xnu mapple kernel random";
+	mapple_prng_check(ccdrbg_init(&ctx->drbg_info, mapple_prng_state(ctx),
+	    seed_nbytes, seed, nonce_nbytes, nonce, sizeof(ps) - 1, ps));
+	mapple_getentropy = getentropy;
+	mapple_getentropy_arg = getentropy_arg;
+	mapple_max_ngens = max_ngens;
+}
+
+static void
+mapple_prng_init(struct cckprng_ctx *ctx, size_t seed_nbytes, const void *seed,
+    size_t nonce_nbytes, const void *nonce, cckprng_getentropy getentropy,
+    void *getentropy_arg)
+{
+	mapple_prng_init_with_getentropy(ctx, MAX_CPUS, seed_nbytes, seed,
+	    nonce_nbytes, nonce, getentropy, getentropy_arg);
+}
+
+static void
+mapple_prng_initgen(__unused struct cckprng_ctx *ctx, unsigned gen_idx)
+{
+	lck_mtx_lock(&mapple_prng_lock);
+	assert(gen_idx < mapple_max_ngens);
+	assert(!mapple_generators[gen_idx]);
+	mapple_generators[gen_idx] = true;
+	lck_mtx_unlock(&mapple_prng_lock);
+}
+
+static void
+mapple_prng_reseed(struct cckprng_ctx *ctx, size_t nbytes, const void *seed)
+{
+	lck_mtx_lock(&mapple_prng_lock);
+	mapple_prng_check(ccdrbg_reseed(&ctx->drbg_info, mapple_prng_state(ctx),
+	    nbytes, seed, 0, NULL));
+	lck_mtx_unlock(&mapple_prng_lock);
+}
+
+static void
+mapple_prng_refresh(struct cckprng_ctx *ctx)
+{
+	/* The entropy callback also uses try-lock; refresh must not wait. */
+	if (!lck_mtx_try_lock(&mapple_prng_lock)) {
+		return;
+	}
+	uint8_t entropy[CCKPRNG_ENTROPY_SIZE];
+	size_t nbytes = sizeof(entropy);
+	int32_t nsamples = mapple_getentropy(&nbytes, entropy, mapple_getentropy_arg);
+	if (nsamples < 0) {
+		panic("MT6781 PRNG entropy health test failed");
+	}
+	if (nsamples >= 256) {
+		assert(nbytes >= SEED_SIZE && nbytes <= sizeof(entropy));
+		mapple_prng_check(ccdrbg_reseed(&ctx->drbg_info, mapple_prng_state(ctx),
+		    nbytes, entropy, 0, NULL));
+	}
+	cc_clear(sizeof(entropy), entropy);
+	lck_mtx_unlock(&mapple_prng_lock);
+}
+
+static void
+mapple_prng_generate(struct cckprng_ctx *ctx, unsigned gen_idx,
+    size_t nbytes, void *out)
+{
+	assert(nbytes <= CCKPRNG_GENERATE_MAX_NBYTES);
+	lck_mtx_lock(&mapple_prng_lock);
+	assert(gen_idx < mapple_max_ngens && mapple_generators[gen_idx]);
+	mapple_prng_check(ccdrbg_generate(&ctx->drbg_info, mapple_prng_state(ctx),
+	    nbytes, out, 0, NULL));
+	lck_mtx_unlock(&mapple_prng_lock);
+}
+
+__startup_func
+static void
+mapple_prng_startup(void)
+{
+	/* Ensure the boot seed exists before registration erases the early DRBG. */
+	(void)early_random();
+	const struct cckprng_funcs funcs = {
+		.init = mapple_prng_init,
+		.initgen = mapple_prng_initgen,
+		.reseed = mapple_prng_reseed,
+		.refresh = mapple_prng_refresh,
+		.generate = mapple_prng_generate,
+		.init_with_getentropy = mapple_prng_init_with_getentropy,
+	};
+	register_and_init_prng(&mapple_prng_ctx, &funcs);
+	kprintf("PRNG: HMAC-SHA256 registered\n");
+}
+STARTUP(EARLY_BOOT, STARTUP_RANK_FIRST, mapple_prng_startup);
+#endif /* MT6781 */
 
 static void read_erandom(void * buf, size_t nbytes);
 
@@ -463,12 +596,22 @@ int
 write_random(void * buffer, u_int numbytes)
 {
 	uint8_t seed[SHA256_DIGEST_LENGTH];
+#if defined(MT6781)
+	/* Hash without depending on the absent corecrypto kext's dispatch table. */
+	const struct ccdigest_info *di = &ccsha256_ltc_di;
+	ccdigest_di_decl(di, ctx);
+	ccdigest_init(di, ctx);
+	ccdigest_update(di, ctx, numbytes, buffer);
+	ccdigest_final(di, ctx, seed);
+	ccdigest_di_clear(di, ctx);
+#else
 	SHA256_CTX ctx;
 
 	/* hash the input to minimize the time we need to hold the lock */
 	SHA256_Init(&ctx);
 	SHA256_Update(&ctx, buffer, numbytes);
 	SHA256_Final(seed, &ctx);
+#endif
 
 	prng_funcs.reseed(prng_ctx, sizeof(seed), seed);
 	cc_clear(sizeof(seed), seed);
