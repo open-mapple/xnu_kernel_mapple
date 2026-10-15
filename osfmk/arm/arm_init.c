@@ -573,6 +573,7 @@ arm_init(
 
 	early_console_mark(7, "entering arm_vm_init");
 	arm_vm_init(xmaxmem, args);
+	early_console_mark(15, "arm_vm_init returned");
 
 	if (debug_boot_arg) {
 		patch_low_glo();
@@ -585,9 +586,15 @@ arm_init(
 	PE_consistent_debug_inherit();
 
 	/* Setup debugging output. */
+	early_console_mark(16, "calling serial_init");
 	const unsigned int serial_exists = serial_init();
+	early_console_mark(19, "serial_init returned");
 	kernel_startup_initialize_upto(STARTUP_SUB_KPRINTF);
 	kprintf("kprintf initialized\n");
+	early_console_mark(20, "kprintf startup complete");
+	if (serial_exists) {
+		early_console_disable();
+	}
 
 	serialmode = 0;
 	if (PE_parse_boot_argn("serial", &serialmode, sizeof(serialmode))) {

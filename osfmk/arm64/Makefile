@@ -43,6 +43,7 @@ EXPORT_MD_LIST = \
 	machine_remote_time.h \
 	monotonic.h \
 	proc_reg.h \
+	early_console.h \
 	asm.h \
 	tlb.h \
 	pal_hibernate.h
