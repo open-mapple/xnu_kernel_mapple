@@ -698,6 +698,12 @@ bsd_init(void)
 	bsd_init_kprintf("calling vfsinit\n");
 	vfsinit();
 
+#if defined(ARM64_BOARD_CONFIG_MT6781)
+	/* AMFI's MAC policy is built in on MT6781 (bsd/kern/amfi_stub.c). */
+	extern void amfi_stub_policy_register(void);
+	amfi_stub_policy_register();
+#endif
+
 #if HFS_STAGED
 	/* HFS is built in on register it like its kext would, before mounting root. */
 	extern void hfs_staged_register(void);

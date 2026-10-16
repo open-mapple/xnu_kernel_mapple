@@ -12,3 +12,4 @@ iokit/Kernel/arm/AppleARMSMP.cpp    					optional iokitcpp
 iokit/Kernel/arm/MapplePlatformExpert.cpp                         optional iokitcpp
 
 iokit/Kernel/arm/MappleCPU.cpp                                    optional iokitcpp
+iokit/Kernel/arm/MappleEntitlements.cpp                           optional iokitcpp
