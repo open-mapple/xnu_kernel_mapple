@@ -44,6 +44,15 @@ bearssl_md5.o_CFLAGS_ADD += -mgeneral-regs-only
 bearssl_dec32le.o_CFLAGS_ADD += -mgeneral-regs-only
 bearssl_enc32le.o_CFLAGS_ADD += -mgeneral-regs-only
 corecrypto_md5.o_CFLAGS_ADD += -mgeneral-regs-only
+# BearSSL SHA-1 behind the legacy SHA1Init/Update/Final API (corecrypto_sha1.c).
+bearssl_sha1.o_INCFLAGS = $(BEARSSL_AES_INC)
+bearssl_dec32be.o_INCFLAGS = $(BEARSSL_AES_INC)
+bearssl_enc32be.o_INCFLAGS = $(BEARSSL_AES_INC)
+corecrypto_sha1.o_INCFLAGS = $(BEARSSL_AES_INC)
+bearssl_sha1.o_CFLAGS_ADD += -mgeneral-regs-only
+bearssl_dec32be.o_CFLAGS_ADD += -mgeneral-regs-only
+bearssl_enc32be.o_CFLAGS_ADD += -mgeneral-regs-only
+corecrypto_sha1.o_CFLAGS_ADD += -mgeneral-regs-only
 endif
 
 # Runtime support functions don't interact well with LTO (9294679)
