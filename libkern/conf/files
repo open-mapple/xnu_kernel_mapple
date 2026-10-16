@@ -109,6 +109,9 @@ libkern/crypto/bearssl_enc32le.c	optional crypto
 libkern/crypto/bearssl_sha1.c	optional crypto
 libkern/crypto/bearssl_dec32be.c	optional crypto
 libkern/crypto/bearssl_enc32be.c	optional crypto
+libkern/crypto/bearssl_sha2big.c	optional crypto
+libkern/crypto/bearssl_dec64be.c	optional crypto
+libkern/crypto/bearssl_enc64be.c	optional crypto
 libkern/crypto/corecrypto_aesxts.c		optional crypto
 libkern/crypto/corecrypto_rand.c		optional crypto
 libkern/crypto/corecrypto_rsa.c		    optional crypto
