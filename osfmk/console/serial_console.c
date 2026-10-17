@@ -275,9 +275,17 @@ _cnputc(char c, bool poll)
  *             waiting for an interrupt when the hardware device isn't ready
  * @param size The number of characters to print to the console.
  */
+#if defined(ARM64_BOARD_CONFIG_MT6781)
+extern void mapple_log_append(const char *c, int size);  /* bsd/dev/mapple_ufs.c */
+#endif
+
 static inline void
 _cnputs(char *c, int size, bool poll)
 {
+#if defined(ARM64_BOARD_CONFIG_MT6781)
+	mapple_log_append(c, size);
+#endif
+
 	if (disableConsoleOutput) {
 		return;
 	}

@@ -37,10 +37,15 @@
 #include <pexpert/pexpert.h>
 #include <pexpert/device_tree.h>
 #include <libkern/libkern.h>
+#include <machine/atomic.h>
 
 extern ppnum_t pmap_find_phys(pmap_t pmap, addr64_t va);
 /* osfmk/arm/machine_routines.h, not exported to the BSD layer */
 extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+extern kern_return_t kernel_thread_start(thread_continue_t, void *, thread_t *);
+extern void thread_deallocate(thread_t);
+extern int hz;
+static void mapple_log_start(void);
 
 #define REG_CAP         0x00
 #define REG_IS          0x20
@@ -591,7 +596,114 @@ mapple_ufs_init(void)
 	printf("UFS: \"%s\" on LUN %u: first block 0x%llx, %llu MiB, %s, DMA at 0x%llx\n",
 	    want, su.lun, su.first_block, su.nblocks * UFS_BLOCK >> 20,
 	    su.writable ? "read-write" : "read-only", su.dma_pa);
+	mapple_log_start();
 	return 0;
+}
+
+/*
+ * Persistent console log ("mp_conlog"). Filming the phone screen is the only
+ * other way to see the console, so every character that reaches the
+ * console (kernel printf and /dev/console writes of daemons, both through
+ * _cnputs) is also kept in a 4 MiB ring, and once the partition is known
+ * and writable a thread copies new ring blocks to the LAST 4 MiB + 4 KiB of
+ * the partition about once a second (far behind the HFS image at its
+ * start). Device block 0 of that area is a header:
+ *   "MAPPLECL" | u32 version 1 | u32 ring size | u64 total bytes written
+ *   | u64 flush sequence
+ * ring offset of byte n = n % ring size. Read it from a recovery with
+ * tools/sweet-log-pull.sh. Disabled with boot-arg mp_conlog=0.
+ */
+#define MAPPLE_LOG_SIZE          (4u << 20)
+#define MAPPLE_LOG_BLOCKS        (1 + MAPPLE_LOG_SIZE / UFS_BLOCK)
+
+static char mapple_log_ring[MAPPLE_LOG_SIZE];
+static uint64_t _Atomic mapple_log_total;
+static int mapple_log_chan;
+
+/* Called for all console output, any context: never blocks. */
+void mapple_log_append(const char *c, int size);
+
+void
+mapple_log_append(const char *c, int size)
+{
+	if (size <= 0) {
+		return;
+	}
+	uint64_t at = os_atomic_add_orig(&mapple_log_total, (uint64_t)size, relaxed);
+	for (int i = 0; i < size; i++) {
+		mapple_log_ring[(at + (uint64_t)i) % MAPPLE_LOG_SIZE] = c[i];
+	}
+}
+
+struct mapple_log_header {
+	char magic[8];
+	uint32_t version, size;
+	uint64_t total, seq;
+};
+
+static void
+mapple_log_thread(__unused void *arg, __unused wait_result_t wr)
+{
+	uint64_t base = su.first_block + su.nblocks - MAPPLE_LOG_BLOCKS;
+	uint64_t flushed = 0, seq = 0;
+	void *bounce = (void *)(su.dma + DMA_BOUNCE);
+
+	printf("LOG: console log to the last %u KiB of the partition (block 0x%llx)\n",
+	    MAPPLE_LOG_BLOCKS * UFS_BLOCK >> 10, base);
+	for (;;) {
+		(void)tsleep(&mapple_log_chan, PZERO, "mp_conlog", hz);
+		uint64_t total = os_atomic_load(&mapple_log_total, relaxed);
+		if (total == flushed) {
+			continue;
+		}
+		uint64_t pos = total - flushed >= MAPPLE_LOG_SIZE ? total - MAPPLE_LOG_SIZE : flushed;
+		int error = 0;
+
+		lck_mtx_lock(&mapple_ufs_lock);
+		while (pos < total && !error) {
+			uint32_t off = (uint32_t)(pos % MAPPLE_LOG_SIZE);
+			uint32_t blk = off / UFS_BLOCK;
+			uint64_t need = ((uint64_t)off % UFS_BLOCK + (total - pos) + UFS_BLOCK - 1) / UFS_BLOCK;
+			uint32_t n = (uint32_t)MIN(MIN(need, (uint64_t)(MAPPLE_LOG_SIZE / UFS_BLOCK - blk)),
+			    (uint64_t)(BOUNCE_SIZE / UFS_BLOCK));
+			memcpy(bounce, mapple_log_ring + (uint64_t)blk * UFS_BLOCK, n * UFS_BLOCK);
+			error = ufs_write_blocks(base + 1 + blk, n);
+			pos += (uint64_t)(blk + n) * UFS_BLOCK - off;
+		}
+		if (!error) {
+			struct mapple_log_header h = {
+				.magic = { 'M', 'A', 'P', 'P', 'L', 'E', 'C', 'L' },
+				.version = 1, .size = MAPPLE_LOG_SIZE, .total = total, .seq = ++seq,
+			};
+			bzero(bounce, UFS_BLOCK);
+			memcpy(bounce, &h, sizeof(h));
+			error = ufs_write_blocks(base, 1);
+		}
+		if (!error) {
+			error = ufs_sync_cache();
+		}
+		lck_mtx_unlock(&mapple_ufs_lock);
+		if (error) {
+			printf("LOG: write failed (%d), stopping\n", error);
+			return;
+		}
+		flushed = total;
+	}
+}
+
+static void
+mapple_log_start(void)
+{
+	uint32_t on = 1;
+	thread_t thread;
+
+	PE_parse_boot_argn_alias("mp_conlog", "sweetlog", &on, sizeof(on));
+	if (!on || !su.writable || su.nblocks < 2 * MAPPLE_LOG_BLOCKS) {
+		return;
+	}
+	if (kernel_thread_start(mapple_log_thread, NULL, &thread) == KERN_SUCCESS) {
+		thread_deallocate(thread);
+	}
 }
 
 /* Root device for rd=ufsroot0 (IOFindBSDRoot). */
