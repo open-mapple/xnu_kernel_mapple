@@ -272,9 +272,53 @@ amfi_stub_vnode_check_signature(struct vnode *vp, __unused struct label *label,
 	return 0;
 }
 
+/*
+ * Policy "Sandbox": libsystem_sandbox calls __mac_syscall("Sandbox", op,
+ * arg). Without a policy of that name every call fails with ENOPOLICY and
+ * launchd reports mach lookups as "error = 159: Sandbox restriction"
+ * (backboardd cannot reach mobilegestalt or iohideventsystem; tccd:
+ * "profile not found"). MT6781 runs without a sandbox: operations succeed
+ * (checks allow, profile init is accepted); the few that must return
+ * data (container paths, extension tokens) fail with ENOENT. The first
+ * use of each operation number is logged.
+ */
+static uint64_t mapple_sandbox_seen;
+
+static int
+mapple_sandbox_syscall(struct proc *p, int call, __unused user_addr_t arg)
+{
+	if (call >= 0 && call < 64 && !(mapple_sandbox_seen & (1ULL << call))) {
+		mapple_sandbox_seen |= 1ULL << call;
+		char name[32];
+		proc_name(proc_pid(p), name, sizeof(name));
+		printf("Sandbox: %s op %d\n", name, call);
+	}
+	switch (call) {
+	case 4:         /* container path (audit token / pid) */
+	case 5:         /* extension issue */
+	case 6:         /* extension consume */
+	case 0x43:      /* container expected */
+		return ENOENT;
+	default:
+		return 0;
+	}
+}
+
 static const struct mac_policy_ops amfi_stub_mac_ops = {
 	.mpo_vnode_check_signature = amfi_stub_vnode_check_signature,
 };
+
+static const struct mac_policy_ops mapple_sandbox_mac_ops = {
+	.mpo_policy_syscall = mapple_sandbox_syscall,
+};
+
+static struct mac_policy_conf mapple_sandbox_mac_conf = {
+	.mpc_name = "Sandbox",
+	.mpc_fullname = "MT6781 permissive sandbox stand-in",
+	.mpc_ops = &mapple_sandbox_mac_ops,
+};
+
+static mac_policy_handle_t mapple_sandbox_mac_handle;
 
 static struct mac_policy_conf amfi_stub_mac_conf = {
 	.mpc_name = "MT6781 AMFI",
@@ -292,6 +336,9 @@ amfi_stub_policy_register(void)
 {
 	int error = mac_policy_register(&amfi_stub_mac_conf, &amfi_stub_mac_handle, NULL);
 	printf("AMFI: platform binary policy %s (%d)\n",
+	    error ? "NOT registered" : "registered", error);
+	error = mac_policy_register(&mapple_sandbox_mac_conf, &mapple_sandbox_mac_handle, NULL);
+	printf("Sandbox: permissive policy %s (%d)\n",
 	    error ? "NOT registered" : "registered", error);
 }
 #endif /* ARM64_BOARD_CONFIG_MT6781 */
