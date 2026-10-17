@@ -10,7 +10,7 @@
  * with tools/sweet-crash.py). A thread blocked in a syscall shows the
  * syscall stub in pc and its caller in lr/bt.
  *
- * First sample 90 s after start, then every 120 s, 10 samples at most.
+ * First sample 90 s after start, then every 120 s, 40 samples at most.
  */
 #include <sys/param.h>
 #include <sys/systm.h>
@@ -71,7 +71,7 @@ proc_sampler_thread(__unused void *arg, __unused wait_result_t wr)
 		return;
 	}
 	(void)tsleep(&chan, PZERO, "procsmp", 90 * hz);
-	for (int i = 0; i < 10; i++) {
+	for (int i = 0; i < 40; i++) {
 		printf("SMP --- sample %d\n", i);
 		proc_iterate(PROC_ALLPROCLIST, proc_sampler_proc, NULL, NULL, NULL);
 		(void)tsleep(&chan, PZERO, "procsmp", 120 * hz);
