@@ -47,6 +47,8 @@ extern void thread_deallocate(thread_t);
 extern int hz;
 static void mapple_log_start(void);
 extern void proc_sampler_start(void);
+extern void mapple_keys_init(void);
+extern void mapple_touch_init(void);
 
 #define REG_CAP         0x00
 #define REG_IS          0x20
@@ -599,6 +601,9 @@ mapple_ufs_init(void)
 	    su.writable ? "read-write" : "read-only", su.dma_pa);
 	mapple_log_start();
 	proc_sampler_start();
+	/* Input drivers (HID services in iokit/Kernel/arm/hid/MappleHID.cpp). */
+	mapple_keys_init();
+	mapple_touch_init();
 	return 0;
 }
 

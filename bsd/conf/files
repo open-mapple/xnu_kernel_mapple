@@ -106,6 +106,9 @@ bsd/dev/random/randomdev.c		standard
 
 bsd/dev/memdev.c			standard
 bsd/dev/mapple_ufs.c			standard
+bsd/dev/proc_sampler.c			standard
+bsd/dev/mapple_keys.c			standard
+bsd/dev/mapple_touch.c			standard
 bsd/dev/mem.c				standard
 bsd/dev/munge.c 			optional config_requires_u32_munging
 bsd/dev/unix_startup.c			standard
