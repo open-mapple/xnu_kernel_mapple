@@ -277,6 +277,12 @@ _cnputc(char c, bool poll)
  */
 #if defined(ARM64_BOARD_CONFIG_MT6781)
 extern void mapple_log_append(const char *c, int size);  /* bsd/dev/mapple_ufs.c */
+/*
+ * Set by AppleCLCD (boot-arg mp_fb_noconsole=1) once the GUI presents:
+ * console text still goes to the persistent log, but is not drawn over
+ * the GUI. A panic draws again.
+ */
+int mapple_console_muted;
 #endif
 
 static inline void
@@ -284,6 +290,9 @@ _cnputs(char *c, int size, bool poll)
 {
 #if defined(ARM64_BOARD_CONFIG_MT6781)
 	mapple_log_append(c, size);
+	if (mapple_console_muted && !panic_active()) {
+		return;
+	}
 #endif
 
 	if (disableConsoleOutput) {
