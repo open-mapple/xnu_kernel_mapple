@@ -700,6 +700,36 @@ mapple_log_append(const char *c, int size)
 	}
 }
 
+/*
+ * Copy console bytes [*pos, total) (at most max) for live log streaming
+ * (mapple_usb.c). A reader that fell more than the ring behind skips ahead.
+ * Returns the byte count; *pos advances.
+ */
+uint32_t mapple_log_copy(uint64_t *pos, char *out, uint32_t max);
+
+uint32_t
+mapple_log_copy(uint64_t *pos, char *out, uint32_t max)
+{
+	uint64_t total = os_atomic_load(&mapple_log_total, relaxed);
+	if (total - *pos > MAPPLE_LOG_SIZE) {
+		*pos = total - MAPPLE_LOG_SIZE;
+	}
+	uint32_t n = (uint32_t)MIN((uint64_t)max, total - *pos);
+	for (uint32_t i = 0; i < n; i++) {
+		out[i] = mapple_log_ring[(*pos + i) % MAPPLE_LOG_SIZE];
+	}
+	*pos += n;
+	return n;
+}
+
+uint64_t mapple_log_position(void);
+
+uint64_t
+mapple_log_position(void)
+{
+	return os_atomic_load(&mapple_log_total, relaxed);
+}
+
 struct mapple_log_header {
 	char magic[8];
 	uint32_t version, size;
