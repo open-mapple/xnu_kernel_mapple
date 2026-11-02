@@ -55,6 +55,7 @@ extern void proc_sampler_start(void);
 extern void mapple_keys_init(void);
 extern void mapple_touch_init(void);
 extern void mapple_usb_probe(void);
+extern void usblink_probe(void);
 
 #define REG_CAP         0x00
 #define REG_IS          0x20
@@ -676,6 +677,7 @@ mapple_ufs_init(void)
 	mapple_keys_init();
 	mapple_touch_init();
 	mapple_usb_probe();
+	usblink_probe();
 	return 0;
 }
 
