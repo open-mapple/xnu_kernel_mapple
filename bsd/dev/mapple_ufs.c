@@ -677,7 +677,6 @@ mapple_ufs_init(void)
 	mapple_keys_init();
 	mapple_touch_init();
 	mapple_usb_probe();
-	usblink_probe();
 	return 0;
 }
 
@@ -829,6 +828,12 @@ int mapple_ufs_rootdev(dev_t *dev);
 int
 mapple_ufs_rootdev(dev_t *dev)
 {
+	static bool usblink_done;
+	if (!usblink_done) {
+		/* before storage, so a UFS failure can still be read over USB */
+		usblink_done = true;
+		usblink_probe();
+	}
 	if (!su.ready) {
 		int error = mapple_ufs_init();
 		if (error) {
