@@ -806,12 +806,22 @@ fbcon_transmit_ready(void)
 }
 
 extern int mapple_console_muted;         /* osfmk/console/serial_console.c: set once the GUI presents */
+/*
+ * Set by AppleCLCD when the display may scan out something other than this framebuffer (its second buffer, an
+ * IOSurface): points the display back here, called once when a panic starts drawing.
+ */
+void (*mapple_fb_panic_hook)(void);
 
 static void
 fbcon_transmit_data(uint8_t c)
 {
 	if (mapple_console_muted && !panic_active()) {
 		return;                 /* kprintf comes straight here, not through the muted console */
+	}
+	if (mapple_fb_panic_hook != NULL && panic_active()) {
+		void (*hook)(void) = mapple_fb_panic_hook;
+		mapple_fb_panic_hook = NULL;
+		hook();
 	}
 	if (c == '\r') {
 		fbcon_col = 0;
