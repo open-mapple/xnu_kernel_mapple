@@ -97,6 +97,9 @@ static uint32_t      mapple_surface_users[MAPPLE_SURFACE_MAX_ID];
 static uint32_t      mapple_surface_next_id = 1;
 static uint32_t      mapple_surface_creates_logged;
 static uint64_t      mapple_surface_wired;       /* bytes of buffer surfaces */
+uint32_t             mapple_surface_scanout_w, mapple_surface_scanout_h;
+static uint64_t      mapple_surface_contig;      /* bytes of contiguous (scanout) surfaces */
+#define MAPPLE_SURFACE_CONTIG_MAX        (96ull << 20)
 #define MAPPLE_SURFACE_WIRED_MAX         (1536ull << 20)
 
 OSDefineMetaClassAndStructors(MappleSurface, OSObject);
@@ -106,6 +109,9 @@ MappleSurface::free()
 {
 	if (OSDynamicCast(IOBufferMemoryDescriptor, memory) != NULL) {
 		OSAddAtomic64(-(SInt64)allocSize, (volatile SInt64 *)&mapple_surface_wired);
+	}
+	if (contig) {
+		OSAddAtomic64(-(SInt64)allocSize, (volatile SInt64 *)&mapple_surface_contig);
 	}
 	OSSafeReleaseNULL(kernelMap);
 	OSSafeReleaseNULL(memory);
@@ -750,8 +756,21 @@ IOSurfaceRootUserClient::create(IOExternalMethodArguments *args)
 		IOBufferMemoryDescriptor *mem = NULL;
 		if ((uint64_t)OSAddAtomic64(s->allocSize, (volatile SInt64 *)&mapple_surface_wired) +
 		    s->allocSize <= MAPPLE_SURFACE_WIRED_MAX) {
-			mem = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task,
-			    kIODirectionInOut | kIOMemoryKernelUserShared, s->allocSize, page_size);
+			if (mapple_surface_scanout_w != 0 && s->width == mapple_surface_scanout_w &&
+			    s->height == mapple_surface_scanout_h && s->bytesPerElement == 4 && s->planeCount == 0 &&
+			    mapple_surface_contig + s->allocSize <= MAPPLE_SURFACE_CONTIG_MAX) {
+				/* the display's DMA has no IOMMU here: one physical range below 4 GiB, 16 KiB aligned */
+				mem = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task, kIODirectionInOut |
+				    kIOMemoryKernelUserShared | kIOMemoryPhysicallyContiguous, s->allocSize, 0x00000000ffffc000ull);
+				if (mem != NULL) {
+					OSAddAtomic64(s->allocSize, (volatile SInt64 *)&mapple_surface_contig);
+					s->contig = true;
+				}
+			}
+			if (mem == NULL) {
+				mem = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task,
+				    kIODirectionInOut | kIOMemoryKernelUserShared, s->allocSize, page_size);
+			}
 		}
 		if (mem == NULL) {
 			OSAddAtomic64(-(SInt64)s->allocSize, (volatile SInt64 *)&mapple_surface_wired);
