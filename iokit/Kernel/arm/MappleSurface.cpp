@@ -90,6 +90,8 @@ enum {
 #define MAPPLE_SURFACE_BULK_SIZE         0x70
 #define MAPPLE_SURFACE_MAX_VALUES        (256u << 10)    /* serialized values per surface */
 #define kIOSurfaceLockReadOnly          0x1
+#define kIOSurfaceLockAvoidSync         0x2     /* do not wait for pending GPU access: kIOReturnCannotLock instead */
+#define MAPPLE_SURFACE_LOCK_WAIT_MS      1000    /* longest wait for the GPU in IOSurfaceLock */
 
 static IOLock       *mapple_surface_lock;
 static MappleSurface *mapple_surface_table[MAPPLE_SURFACE_MAX_ID];
@@ -117,6 +119,7 @@ MappleSurface::free()
 	OSSafeReleaseNULL(memory);
 	OSSafeReleaseNULL(state);
 	OSSafeReleaseNULL(values);
+	OSSafeReleaseNULL(gpuFence);
 	OSObject::free();
 }
 
@@ -1111,6 +1114,14 @@ IOSurfaceRootUserClient::trapLock(void *id, void *options, void *seedOut,
 	MappleSurface *s = mapple_surface_held(fLock, fRefs, (uint32_t)(uintptr_t)id);
 	if (s == NULL) {
 		return kIOReturnNotFound;
+	}
+	/* like Apple's: the lock waits for the GPU jobs pending on the surface (AvoidSync: fail instead) */
+	if (!mapple_gpu_surface_idle(s, NULL)) {
+		if ((uintptr_t)options & kIOSurfaceLockAvoidSync) {
+			s->release();
+			return kIOReturnCannotLock;
+		}
+		mapple_gpu_surface_wait(s, MAPPLE_SURFACE_LOCK_WAIT_MS);
 	}
 	mapple_surface_before_cpu_access(s);
 	if (!((uintptr_t)options & kIOSurfaceLockReadOnly) && OSDynamicCast(IOBufferMemoryDescriptor, s->memory)) {
