@@ -3727,6 +3727,14 @@ IOCopyPropertyCompatible(IORegistryEntry * regEntry, const char * name)
 	return obj;
 }
 
+#if defined(ARM64_BOARD_CONFIG_MT6781)
+/* Mapple GPU (iokit/Kernel/arm/MappleGPU.cpp): logs userspace reads of the accelerator's properties. */
+extern void mapple_gpu_property_read(IORegistryEntry *entry, const char *key, bool found);
+#define MAPPLE_GPU_PROPERTY_READ(e, k, f) mapple_gpu_property_read((e), (k), (f))
+#else
+#define MAPPLE_GPU_PROPERTY_READ(e, k, f) do { } while (0)
+#endif
+
 /* Routine io_registry_entry_get_property */
 kern_return_t
 is_io_registry_entry_get_property_bytes(
@@ -3754,6 +3762,7 @@ is_io_registry_entry_get_property_bytes(
 #endif
 
 	obj = IOCopyPropertyCompatible(entry, property_name);
+	MAPPLE_GPU_PROPERTY_READ(entry, property_name, obj != NULL);
 	if (!obj) {
 		return kIOReturnNoResources;
 	}
@@ -3822,6 +3831,7 @@ is_io_registry_entry_get_property(
 #endif
 
 	obj = IOCopyPropertyCompatible(entry, property_name);
+	MAPPLE_GPU_PROPERTY_READ(entry, property_name, obj != NULL);
 	if (!obj) {
 		return kIOReturnNotFound;
 	}
@@ -3870,6 +3880,7 @@ is_io_registry_entry_get_property_recursively(
 
 	obj = entry->copyProperty( property_name,
 	    IORegistryEntry::getPlane( plane ), options );
+	MAPPLE_GPU_PROPERTY_READ(entry, property_name, obj != NULL);
 	if (!obj) {
 		return kIOReturnNotFound;
 	}
@@ -3970,6 +3981,7 @@ is_io_registry_entry_get_properties_bin_buf(
 	if (!s) {
 		return kIOReturnNoMemory;
 	}
+	MAPPLE_GPU_PROPERTY_READ(entry, "*", true);
 
 
 	compatProperties = entry->copyProperty(gIOUserServicePropertiesKey);
@@ -4062,6 +4074,9 @@ is_io_registry_entry_get_property_bin_buf(
 	if (!sym) {
 		return kIOReturnNoMemory;
 	}
+#if defined(ARM64_BOARD_CONFIG_MT6781)
+	IORegistryEntry * gpuEntry = entry;     /* the loop below walks entry down the plane */
+#endif
 
 	err = kIOReturnNotFound;
 	if (gIORegistryEntryPropertyKeysKey == sym) {
@@ -4096,6 +4111,7 @@ is_io_registry_entry_get_property_bin_buf(
 	}
 
 	sym->release();
+	MAPPLE_GPU_PROPERTY_READ(gpuEntry, property_name, obj != NULL);
 	if (!obj) {
 		return err;
 	}
