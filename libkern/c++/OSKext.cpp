@@ -1613,7 +1613,20 @@ OSKext::iokitDaemonAvailable(void)
 		return false;
 	}
 #endif //!XNU_TARGET_OS_IOS && !XNU_TARGET_OS_OSX
-	return driverkitEnabled();
+	/*
+	 * MT6781/viva: the iOS root has no IOKit daemon (kernelmanagerd is macOS
+	 * only) and every driver is built into the kernel. With a daemon expected,
+	 * StartIOKitMatching keeps the service root busy until the daemon checks
+	 * in, so IOKit never goes quiet: MobileGestalt (_MGWaitForDevices, e.g.
+	 * WifiAddress/UniqueDeviceID) then waits forever, and lsd hangs in
+	 * InstalledContentLibrary when it registers a plugin. Behave like an iOS
+	 * kernel built without kextd. Boot-arg mp_iokitd=1 restores the wait.
+	 */
+	int mapple_iokitd = 0;
+	if (!PE_parse_boot_argn_alias("mp_iokitd", "sweetiokitd", &mapple_iokitd, sizeof(mapple_iokitd)) || !mapple_iokitd) {
+		return false;
+	}
+	return true;
 }
 
 /*********************************************************************
