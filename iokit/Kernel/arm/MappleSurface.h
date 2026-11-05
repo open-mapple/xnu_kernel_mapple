@@ -92,6 +92,9 @@ MappleSurface *mapple_surface_create_physical(uint64_t phys, uint32_t width,
 uint64_t mapple_surface_before_device_read(MappleSurface *surface);
 uint64_t mapple_surface_before_cpu_access(MappleSurface *surface);
 void mapple_surface_device_wrote(MappleSurface *surface);
+/* new seed (contents changed outside a lock); cpu_wrote = CPU-dirty + new seed (the kernel wrote it, MTKScaler) */
+void mapple_surface_seed_bump(MappleSurface *surface);
+void mapple_surface_cpu_wrote(MappleSurface *surface);
 
 /*
  * Mapple GPU (MappleGPU.cpp), any thread but the GPU's work loop: no GPU job using the surface is pending (true when
