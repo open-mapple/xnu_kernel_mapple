@@ -11,6 +11,7 @@
  *   active slot's boot partition (androidboot.slot_suffix, else boot_b): read by everybody, written by root
  *   (bsd/dev/mapple_ufs.c mapple_ufs_bootargs: one 4 KiB block, checked, read back).
  * kern.mapple_nextbootargs_orig: what that partition held the first time either sysctl was used (for "restore").
+ * kern.mapple_linkstate (0182): USB state for the SpringBoard island: 0 no host, 1 standard, 2 Mapple link active.
  */
 #if defined(ARM64_BOARD_CONFIG_MT6781)
 #include <sys/param.h>
@@ -134,6 +135,20 @@ sysctl_mapple_link SYSCTL_HANDLER_ARGS
 
 SYSCTL_PROC(_kern, OID_AUTO, mapple_link, CTLTYPE_OPAQUE | CTLFLAG_RW | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
     0, 0, sysctl_mapple_link, "-", "Mapple link commands (KA1)");
+
+/* kern.mapple_linkstate (0182): 0 no USB host, 1 a host configured the device (standard), 2 Mapple link active. */
+extern int usblink_state(void);                                            /* bsd/dev/usb_link.c */
+
+static int
+sysctl_mapple_linkstate SYSCTL_HANDLER_ARGS
+{
+#pragma unused(oidp, arg1, arg2)
+	int state = usblink_state();
+	return SYSCTL_OUT(req, &state, sizeof(state));
+}
+
+SYSCTL_PROC(_kern, OID_AUTO, mapple_linkstate, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
+    0, 0, sysctl_mapple_linkstate, "I", "USB: 0 no host, 1 standard, 2 Mapple link active");
 
 /* ---- KA2 ---- */
 
