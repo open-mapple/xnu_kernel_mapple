@@ -28,6 +28,9 @@ extern void mapple_gpu_link(const char *args, char *out, size_t len);         /*
 extern void mt6781_cpufreq_link(const char *args, char *out, size_t len);     /* osfmk/arm64/mt6781_cpufreq.c */
 extern void mapple_disp_link(const char *args, char *out, size_t len);        /* iokit/Kernel/arm/MappleFramebuffer.cpp */
 extern int mapple_ufs_bootargs(const char *part, bool write, char *cmdline, size_t len); /* bsd/dev/mapple_ufs.c */
+extern int mapple_ufs_bootfile(bool write, uint64_t base, char *cmdline, size_t len);     /* bsd/dev/mapple_ufs.c, 0180 */
+extern uint64_t mapple_vivaboot_hash(const char *s);
+extern int mapple_ufs_bootrec_raw(bool write, uint8_t *blk);                          /* bsd/dev/mapple_ufs.c, 0180 */
 
 #define VL_CMD_MAX      256
 #define VL_REPLY_MAX    8192
@@ -158,17 +161,70 @@ mapple_bootargs_remember(void)
 	}
 }
 
+/*
+ * 0180: LK write-protects the boot partitions while iOS runs, so a line that cannot go into the payload goes into the
+ * MAPPLEBR record in userdata (mapple_ufs_bootfile), which the shim reads before XNU while the payload still holds the
+ * line it was saved against. mapple_bootargs_src: where the next boot's line comes from.
+ */
+static int mapple_bootpart_wp = -1;               /* boot partition: -1 unknown, 0 writable, 1 write-protected */
+static const char *mapple_bootargs_src = "payload";
+
+/* mapple_sysctl_mtx held. The next boot's command line: the MAPPLEBR record if it applies, else the payload's. */
+static int
+mapple_next_line(char *cur, size_t len, char *payload, size_t plen)
+{
+	int error = mapple_ufs_bootargs(mapple_boot_part(), false, payload, plen);
+	if (error) {
+		return error;
+	}
+	if (mapple_ufs_bootfile(false, mapple_vivaboot_hash(payload), cur, len) == 0) {
+		mapple_bootargs_src = "bootrec";
+	} else {
+		strlcpy(cur, payload, len);
+		mapple_bootargs_src = "payload";
+	}
+	return 0;
+}
+
+/* mapple_sysctl_mtx held. Payload first (it fails while LK's write protection is on), else the MAPPLEBR record. */
+static int
+mapple_next_line_set(char *want, size_t len, const char *payload)
+{
+	uint64_t base = mapple_vivaboot_hash(payload);
+	if (want[0] == 0 || strcmp(want, payload) == 0) {
+		/* empty = back to the payload's line: never an empty command line in the boot partition */
+		char old[BOOTARGS_MAX + 1];
+		if (mapple_ufs_bootfile(false, base, old, sizeof(old)) == 0) {
+			char none[1] = "";
+			return mapple_ufs_bootfile(true, base, none, sizeof(none));
+		}
+		return 0;
+	}
+	int error = mapple_bootpart_wp == 1 ? EROFS : mapple_ufs_bootargs(mapple_boot_part(), true, want, len);
+	if (error == 0) {
+		mapple_bootpart_wp = 0;
+		return 0;               /* the payload changed: an old record no longer applies (other base) */
+	}
+	if (error != EROFS && error != EIO) {
+		return error;
+	}
+	if (error == EROFS) {
+		mapple_bootpart_wp = 1;
+	}
+	return mapple_ufs_bootfile(true, base, want, len);
+}
+
 static int
 sysctl_mapple_nextbootargs SYSCTL_HANDLER_ARGS
 {
 #pragma unused(oidp, arg1, arg2)
-	char cur[BOOTARGS_MAX + 1], want[BOOTARGS_MAX + 1];
+	char cur[BOOTARGS_MAX + 1], want[BOOTARGS_MAX + 1], payload[BOOTARGS_MAX + 1];
 	int error;
 
 	bzero(cur, sizeof(cur));
 	lck_mtx_lock(&mapple_sysctl_mtx);
 	mapple_bootargs_remember();
-	error = mapple_ufs_bootargs(mapple_boot_part(), false, cur, sizeof(cur));
+	error = mapple_next_line(cur, sizeof(cur), payload, sizeof(payload));
 	lck_mtx_unlock(&mapple_sysctl_mtx);
 	if (error) {
 		return error;
@@ -194,10 +250,66 @@ sysctl_mapple_nextbootargs SYSCTL_HANDLER_ARGS
 		want[--n] = 0;
 	}
 	lck_mtx_lock(&mapple_sysctl_mtx);
-	error = mapple_ufs_bootargs(mapple_boot_part(), true, want, sizeof(want));
+	error = mapple_ufs_bootargs(mapple_boot_part(), false, payload, sizeof(payload));
+	if (!error) {
+		error = mapple_next_line_set(want, sizeof(want), payload);
+	}
 	lck_mtx_unlock(&mapple_sysctl_mtx);
 	return error;
 }
+
+static int
+sysctl_mapple_nextbootargs_src SYSCTL_HANDLER_ARGS
+{
+#pragma unused(oidp, arg1, arg2)
+	char cur[BOOTARGS_MAX + 1], payload[BOOTARGS_MAX + 1], out[96];
+	lck_mtx_lock(&mapple_sysctl_mtx);
+	int error = mapple_next_line(cur, sizeof(cur), payload, sizeof(payload));
+	snprintf(out, sizeof(out), "%s %s", error ? "error" : mapple_bootargs_src,
+	    mapple_bootpart_wp == 1 ? "boot-partition-write-protected" : mapple_bootpart_wp == 0 ? "boot-partition-writable" :
+	    "boot-partition-untested");
+	lck_mtx_unlock(&mapple_sysctl_mtx);
+	return SYSCTL_OUT(req, out, strlen(out) + 1);
+}
+
+SYSCTL_PROC(_kern, OID_AUTO, mapple_nextbootargs_src, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
+    0, 0, sysctl_mapple_nextbootargs_src, "A", "where the next boot's command line comes from (0180)");
+
+/* kern.mapple_bootrec: the MAPPLEBR record's raw 4 KiB block (tools/mappled/bootrec). Read: everybody; write: root, exactly
+ * 4096 bytes, stored unchecked apart from the HFS+ volume check (the shim validates what it reads). */
+#define BOOTREC_SIZE    4096
+
+static int
+sysctl_mapple_bootrec SYSCTL_HANDLER_ARGS
+{
+#pragma unused(oidp, arg1, arg2)
+	uint8_t *blk = kalloc_data(BOOTREC_SIZE, Z_WAITOK | Z_ZERO);
+	if (!blk) {
+		return ENOMEM;
+	}
+	lck_mtx_lock(&mapple_sysctl_mtx);
+	int error = mapple_ufs_bootrec_raw(false, blk);
+	lck_mtx_unlock(&mapple_sysctl_mtx);
+	if (!error) {
+		error = SYSCTL_OUT(req, blk, BOOTREC_SIZE);
+	}
+	if (!error && req->newptr != USER_ADDR_NULL) {
+		if (!kauth_cred_issuser(kauth_cred_get())) {
+			error = EPERM;
+		} else if (req->newlen != BOOTREC_SIZE) {
+			error = EINVAL;
+		} else if ((error = SYSCTL_IN(req, blk, BOOTREC_SIZE)) == 0) {
+			lck_mtx_lock(&mapple_sysctl_mtx);
+			error = mapple_ufs_bootrec_raw(true, blk);
+			lck_mtx_unlock(&mapple_sysctl_mtx);
+		}
+	}
+	kfree_data(blk, BOOTREC_SIZE);
+	return error;
+}
+
+SYSCTL_PROC(_kern, OID_AUTO, mapple_bootrec, CTLTYPE_OPAQUE | CTLFLAG_RW | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
+    0, 0, sysctl_mapple_bootrec, "-", "MAPPLEBR record, raw 4 KiB block (0180)");
 
 SYSCTL_PROC(_kern, OID_AUTO, mapple_nextbootargs, CTLTYPE_STRING | CTLFLAG_RW | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
     0, 0, sysctl_mapple_nextbootargs, "A", "boot-args of the next boot (KA2)");
