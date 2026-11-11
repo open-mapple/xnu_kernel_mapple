@@ -1,5 +1,5 @@
 /*
- * Open Mapple: sysctls for Viva Manager (gpu/app, requests KA1/KA2 in gpu/docs/RICHIESTE-KERNEL.md).
+ * Open Mapple: sysctls for Mapple (gpu/app, requests KA1/KA2 in gpu/docs/RICHIESTE-KERNEL.md).
  *
  * kern.mapple_link (KA1): the USB link's status commands from userspace. One call: newp = the command text (as after
  *   "cmd" on the link), oldp = the reply (the same text the link gets, at most 8 KiB, cut with "...\n"). Everybody
@@ -30,7 +30,7 @@ extern void mt6781_cpufreq_link(const char *args, char *out, size_t len);     /*
 extern void mapple_disp_link(const char *args, char *out, size_t len);        /* iokit/Kernel/arm/MappleFramebuffer.cpp */
 extern int mapple_ufs_bootargs(const char *part, bool write, char *cmdline, size_t len); /* bsd/dev/mapple_ufs.c */
 extern int mapple_ufs_bootfile(bool write, uint64_t base, char *cmdline, size_t len);     /* bsd/dev/mapple_ufs.c, 0180 */
-extern uint64_t mapple_vivaboot_hash(const char *s);
+extern uint64_t mapple_bootrec_hash(const char *s);
 extern int mapple_ufs_bootrec_raw(bool write, uint8_t *blk);                          /* bsd/dev/mapple_ufs.c, 0180 */
 
 #define VL_CMD_MAX      256
@@ -135,6 +135,8 @@ sysctl_mapple_link SYSCTL_HANDLER_ARGS
 
 SYSCTL_PROC(_kern, OID_AUTO, mapple_link, CTLTYPE_OPAQUE | CTLFLAG_RW | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
     0, 0, sysctl_mapple_link, "-", "Mapple link commands (KA1)");
+SYSCTL_PROC(_kern, OID_AUTO, viva_link, CTLTYPE_OPAQUE | CTLFLAG_RW | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
+    0, 0, sysctl_mapple_link, "-", "old name of kern.mapple_link (goes at release 1)");
 
 /* kern.mapple_linkstate (0182): 0 no USB host, 1 a host configured the device (standard), 2 Mapple link active. */
 extern int usblink_state(void);                                            /* bsd/dev/usb_link.c */
@@ -149,6 +151,8 @@ sysctl_mapple_linkstate SYSCTL_HANDLER_ARGS
 
 SYSCTL_PROC(_kern, OID_AUTO, mapple_linkstate, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
     0, 0, sysctl_mapple_linkstate, "I", "USB: 0 no host, 1 standard, 2 Mapple link active");
+SYSCTL_PROC(_kern, OID_AUTO, viva_linkstate, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
+    0, 0, sysctl_mapple_linkstate, "I", "old name of kern.mapple_linkstate (goes at release 1)");
 
 /* ---- KA2 ---- */
 
@@ -192,7 +196,7 @@ mapple_next_line(char *cur, size_t len, char *payload, size_t plen)
 	if (error) {
 		return error;
 	}
-	if (mapple_ufs_bootfile(false, mapple_vivaboot_hash(payload), cur, len) == 0) {
+	if (mapple_ufs_bootfile(false, mapple_bootrec_hash(payload), cur, len) == 0) {
 		mapple_bootargs_src = "bootrec";
 	} else {
 		strlcpy(cur, payload, len);
@@ -205,7 +209,7 @@ mapple_next_line(char *cur, size_t len, char *payload, size_t plen)
 static int
 mapple_next_line_set(char *want, size_t len, const char *payload)
 {
-	uint64_t base = mapple_vivaboot_hash(payload);
+	uint64_t base = mapple_bootrec_hash(payload);
 	if (want[0] == 0 || strcmp(want, payload) == 0) {
 		/* empty = back to the payload's line: never an empty command line in the boot partition */
 		char old[BOOTARGS_MAX + 1];
@@ -289,6 +293,8 @@ sysctl_mapple_nextbootargs_src SYSCTL_HANDLER_ARGS
 
 SYSCTL_PROC(_kern, OID_AUTO, mapple_nextbootargs_src, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
     0, 0, sysctl_mapple_nextbootargs_src, "A", "where the next boot's command line comes from (0180)");
+SYSCTL_PROC(_kern, OID_AUTO, viva_nextbootargs_src, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
+    0, 0, sysctl_mapple_nextbootargs_src, "A", "old name of kern.mapple_nextbootargs_src (goes at release 1)");
 
 /* kern.mapple_bootrec: the MAPPLEBR record's raw 4 KiB block (tools/mappled/bootrec). Read: everybody; write: root, exactly
  * 4096 bytes, stored unchecked apart from the HFS+ volume check (the shim validates what it reads). */
@@ -325,9 +331,13 @@ sysctl_mapple_bootrec SYSCTL_HANDLER_ARGS
 
 SYSCTL_PROC(_kern, OID_AUTO, mapple_bootrec, CTLTYPE_OPAQUE | CTLFLAG_RW | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
     0, 0, sysctl_mapple_bootrec, "-", "MAPPLEBR record, raw 4 KiB block (0180)");
+SYSCTL_PROC(_kern, OID_AUTO, viva_bootrec, CTLTYPE_OPAQUE | CTLFLAG_RW | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
+    0, 0, sysctl_mapple_bootrec, "-", "old name of kern.mapple_bootrec (goes at release 1)");
 
 SYSCTL_PROC(_kern, OID_AUTO, mapple_nextbootargs, CTLTYPE_STRING | CTLFLAG_RW | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
     0, 0, sysctl_mapple_nextbootargs, "A", "boot-args of the next boot (KA2)");
+SYSCTL_PROC(_kern, OID_AUTO, viva_nextbootargs, CTLTYPE_STRING | CTLFLAG_RW | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
+    0, 0, sysctl_mapple_nextbootargs, "A", "old name of kern.mapple_nextbootargs (goes at release 1)");
 
 static int
 sysctl_mapple_nextbootargs_orig SYSCTL_HANDLER_ARGS
@@ -345,4 +355,6 @@ sysctl_mapple_nextbootargs_orig SYSCTL_HANDLER_ARGS
 
 SYSCTL_PROC(_kern, OID_AUTO, mapple_nextbootargs_orig, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED,
     0, 0, sysctl_mapple_nextbootargs_orig, "A", "boot-args of the next boot as first seen (KA2)");
+SYSCTL_PROC(_kern, OID_AUTO, viva_nextbootargs_orig, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED,
+    0, 0, sysctl_mapple_nextbootargs_orig, "A", "old name of kern.mapple_nextbootargs_orig (goes at release 1)");
 #endif /* ARM64_BOARD_CONFIG_MT6781 */

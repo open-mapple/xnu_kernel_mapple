@@ -355,6 +355,13 @@ extern boolean_t PE_parse_boot_argn(
 
 extern boolean_t PE_boot_arg_uint64_eq(const char *arg_string, uint64_t value);
 
+/* Open Mapple: a boot-arg under its new name, else under the old one it had (a line says it was renamed) */
+extern boolean_t PE_parse_boot_argn_alias(
+	const char      *arg_string,
+	const char      *old_string,
+	void            *arg_ptr,
+	int                     max_arg);
+
 extern boolean_t PE_parse_boot_arg_str(
 	const char *arg_string,
 	char *      arg_ptr,

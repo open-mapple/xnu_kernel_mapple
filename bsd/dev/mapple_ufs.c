@@ -574,12 +574,12 @@ struct bootrec_rec {
 };
 _Static_assert(sizeof(struct bootrec_rec) == 672, "MAPPLEBR layout (shim/bootrec.h)");
 
-uint64_t mapple_vivaboot_hash(const char *s);
+uint64_t mapple_bootrec_hash(const char *s);
 int mapple_ufs_bootfile(bool write, uint64_t base, char *cmdline, size_t len);
 int mapple_ufs_bootrec_raw(bool write, uint8_t *blk);
 
 uint64_t
-mapple_vivaboot_hash(const char *s)
+mapple_bootrec_hash(const char *s)
 {
 	uint64_t h = 0xcbf29ce484222325ULL;
 	for (unsigned i = 0; i < BOOTREC_LINE && s[i]; i++) {
@@ -697,7 +697,7 @@ mapple_ufs_bootfile(bool write, uint64_t base, char *cmdline, size_t len)
 	memcpy(&rec, b, sizeof(rec));
 	if (!write) {
 		bool ok = memcmp(rec.magic, "MAPPLEBR", 8) == 0 && rec.version == 1 && (rec.flags & 1) && rec.base_hash == base &&
-		    strnlen(rec.cmdline, BOOTREC_LINE) < BOOTREC_LINE && mapple_vivaboot_hash(rec.cmdline) == rec.line_hash;
+		    strnlen(rec.cmdline, BOOTREC_LINE) < BOOTREC_LINE && mapple_bootrec_hash(rec.cmdline) == rec.line_hash;
 		if (!ok) {
 			error = ENOENT;
 			goto out;
@@ -713,7 +713,7 @@ mapple_ufs_bootfile(bool write, uint64_t base, char *cmdline, size_t len)
 	rec.base_hash = base;
 	rec.seq = seq;
 	memcpy(rec.cmdline, cmdline, n);
-	rec.line_hash = mapple_vivaboot_hash(rec.cmdline);
+	rec.line_hash = mapple_bootrec_hash(rec.cmdline);
 	bzero(blk, sizeof(blk));
 	memcpy(blk, &rec, sizeof(rec));
 	error = bootrec_write_locked(lba, blk);

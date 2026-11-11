@@ -1614,7 +1614,7 @@ OSKext::iokitDaemonAvailable(void)
 	}
 #endif //!XNU_TARGET_OS_IOS && !XNU_TARGET_OS_OSX
 	/*
-	 * MT6781/viva: the iOS root has no IOKit daemon (kernelmanagerd is macOS
+	 * MT6781: the iOS root has no IOKit daemon (kernelmanagerd is macOS
 	 * only) and every driver is built into the kernel. With a daemon expected,
 	 * StartIOKitMatching keeps the service root busy until the daemon checks
 	 * in, so IOKit never goes quiet: MobileGestalt (_MGWaitForDevices, e.g.
