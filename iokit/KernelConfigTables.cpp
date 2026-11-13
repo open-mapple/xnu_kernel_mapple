@@ -88,6 +88,13 @@ const char * gIOKernelConfigTables =
     "     'IOProviderClass' = IOResources;"
     "     'IOMatchCategory' = MappleHIDTouch;"
     "   },"
+    "   {"
+    "     'IOClass'           = IOHIDResource;"
+    "     'IOProviderClass'   = IOResources;"
+    "     'IOResourceMatch'   = IOBSD;"
+    "     'IOMatchCategory'   = IOHIDResource;"
+    "     'IOUserClientClass' = IOHIDResourceDeviceUserClient;"
+    "   },"
 #endif
     "   {"
     "     'IOClass'         = IOPanicPlatform;"
