@@ -95,6 +95,13 @@ const char * gIOKernelConfigTables =
     "     'IOMatchCategory'   = IOHIDResource;"
     "     'IOUserClientClass' = IOHIDResourceDeviceUserClient;"
     "   },"
+    "   {"
+    "     'IOClass'            = MappleHIDKeyboard;"
+    "     'IOProviderClass'    = IOHIDInterface;"
+    "     'DeviceUsagePairs'   = ({ 'DeviceUsagePage' = 1:32; 'DeviceUsage' = 6:32; },"
+    "                             { 'DeviceUsagePage' = 1:32; 'DeviceUsage' = 7:32; });"
+    "     'HIDDefaultBehavior' = '';"
+    "   },"
 #endif
     "   {"
     "     'IOClass'         = IOPanicPlatform;"
