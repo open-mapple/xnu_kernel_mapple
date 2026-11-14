@@ -3260,7 +3260,26 @@ spawn_coalitions_release_all(coalition_t coal[COALITION_NUM_TYPES])
 }
 #endif
 
+#if defined(ARM64_BOARD_CONFIG_MT6781)
+extern uint32_t mapple_inject;                  /* bsd/kern/amfi_stub.c */
+#endif
+
 #if CONFIG_PERSONAS
+#if defined(ARM64_BOARD_CONFIG_MT6781)
+/*
+ * Nothing creates personas here. Sileo becomes root by spawning apt, mv and the rest into persona 99 with OVERRIDE
+ * and uid 0 (RootWrapper.swift, APTWrapper.swift). With the jailbreak on (mp_inject=1), such a spawn from a caller
+ * holding the persona entitlement gets the credential it asks for, without the persona.
+ */
+static bool
+mapple_persona_missing_ok(const struct _posix_spawn_persona_info *px_persona)
+{
+	return mapple_inject && (px_persona->pspi_flags & POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE) &&
+	       (px_persona->pspi_flags & POSIX_SPAWN_PERSONA_UID);
+}
+
+#endif
+
 static int
 spawn_validate_persona(struct _posix_spawn_persona_info *px_persona)
 {
@@ -3280,6 +3299,11 @@ spawn_validate_persona(struct _posix_spawn_persona_info *px_persona)
 
 	persona = persona_lookup(px_persona->pspi_id);
 	if (!persona) {
+#if defined(ARM64_BOARD_CONFIG_MT6781)
+		if (mapple_persona_missing_ok(px_persona)) {
+			return 0;
+		}
+#endif
 		return ESRCH;
 	}
 
@@ -3325,6 +3349,24 @@ kauth_cred_model_setpersona(
 	return updated;
 }
 
+#if defined(ARM64_BOARD_CONFIG_MT6781)
+static int
+mapple_persona_cred_adopt(proc_t p, struct _posix_spawn_persona_info *px_persona)
+{
+	__block uid_t old_ruid = KAUTH_UID_NONE;
+	bool changed = kauth_cred_proc_update(p, PROC_SETTOKEN_SETUGID,
+	    ^bool (kauth_cred_t parent, kauth_cred_t model) {
+		old_ruid = kauth_cred_getruid(parent);
+		return kauth_cred_model_setpersona(model, px_persona);
+	});
+	if (changed && old_ruid != px_persona->pspi_uid) {
+		(void)chgproccnt(px_persona->pspi_uid, 1);
+		(void)chgproccnt(old_ruid, -1);
+	}
+	return 0;
+}
+#endif
+
 static int
 spawn_persona_adopt(proc_t p, struct _posix_spawn_persona_info *px_persona)
 {
@@ -3336,6 +3378,11 @@ spawn_persona_adopt(proc_t p, struct _posix_spawn_persona_info *px_persona)
 	 */
 	persona = persona_lookup(px_persona->pspi_id);
 	if (!persona) {
+#if defined(ARM64_BOARD_CONFIG_MT6781)
+		if (mapple_persona_missing_ok(px_persona)) {
+			return mapple_persona_cred_adopt(p, px_persona);
+		}
+#endif
 		return ESRCH;
 	}
 
@@ -5892,7 +5939,6 @@ bad:
  *		to arrays of user space pointers.
  */
 #if defined(ARM64_BOARD_CONFIG_MT6781)
-extern uint32_t mapple_inject;                  /* bsd/kern/amfi_stub.c */
 #define MAPPLE_INJECT_ENV       "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/tweakloader.dylib"
 #endif
 
