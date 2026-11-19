@@ -1129,6 +1129,59 @@ proc_sampler_task(const char *name, int pid, task_t task)
 	task_unlock(task);
 }
 
+/*
+ * For the USB link's "procs": the threads of a task other than the caller (all, or only runnable ones), each
+ * with its state bits, scheduled priority, wait event and the kernel frames from its saved kernel context
+ * (or its continuation when it has no kernel stack). Addresses are slid.
+ */
+void mapple_task_kthreads(task_t task, bool runnable_only, void (*out)(const char *fmt, ...));
+
+void
+mapple_task_kthreads(task_t task, bool runnable_only, void (*out)(const char *fmt, ...))
+{
+	thread_t thread;
+
+	task_lock(task);
+	queue_iterate(&task->threads, thread, thread_t, task_threads) {
+		char line[320];
+		int n;
+		uint64_t fp = 0, lr = 0, pc = 0;
+
+		if (thread == current_thread() ||
+		    (runnable_only && (thread->state & (TH_RUN | TH_WAIT)) != TH_RUN)) {
+			continue;
+		}
+		n = snprintf(line, sizeof(line), "      k%llu st 0x%x pri %d wait 0x%llx", thread->thread_id,
+		    thread->state, thread->sched_pri, (uint64_t)thread->wait_event);
+		if (thread->kernel_stack == 0) {
+			n += snprintf(line + n, sizeof(line) - n, " cont 0x%llx", (uint64_t)thread->continuation);
+		} else {
+			struct arm_saved_state *ks = thread->machine.kpcb;
+			if (ks != NULL) {
+				fp = ks->ss_64.fp;
+				lr = ks->ss_64.lr;
+				pc = ks->ss_64.pc;
+			} else {
+				arm_kernel_saved_state_t *k = &thread_get_kernel_state(thread)->machine.ss;
+				fp = k->fp;
+				lr = k->lr;
+			}
+			n += snprintf(line + n, sizeof(line) - n, " pc 0x%llx bt 0x%llx", pc, lr);
+			vm_offset_t lo = thread->kernel_stack, hi = lo + kernel_stack_size;
+			for (int i = 0; i < 12 && fp >= lo && fp + 16 <= hi && (fp & 7) == 0 && n < (int)sizeof(line) - 20; i++) {
+				const uint64_t *f = (const uint64_t *)fp;
+				n += snprintf(line + n, sizeof(line) - n, " 0x%llx", f[1]);
+				if (f[0] <= fp) {
+					break;
+				}
+				fp = f[0];
+			}
+		}
+		out("%s\n", line);
+	}
+	task_unlock(task);
+}
+
 #endif /* MAPPLE_PLATFORM */
 
 kern_return_t
