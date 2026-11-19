@@ -1311,14 +1311,28 @@ IOSurfaceRootUserClient::externalMethod(uint32_t selector, IOExternalMethodArgum
 
 	switch (selector) {
 	case kMappleSurfaceLimits: {
-		uint8_t limits[0x18] = { 0 };
+		/*
+		 * iOS 16 asked for 0x18 bytes (version byte at 0x16). IOSurface.framework 22H352 asks for 0x28 bytes
+		 * and checks the u16 at 0x22 == 1, otherwise logs "IOSurface.framework versus IOSurface.kext version
+		 * mismatch" and closes the connection (every IOSurface create then fails: "IOSurface open failed").
+		 * Layout read from the client (_IOSurfaceClientGetPropertyAlignment / ...Maximum):
+		 *   +0x00 u32 alignment-1 for Offset / PlaneOffset / PlaneBase
+		 *   +0x04 u32 alignment-1 for BytesPerRow / PlaneBytesPerRow
+		 *   +0x08 u64 max BytesPerRow   +0x10 u64 max Width   +0x18 u64 max Height
+		 *   +0x20 u8 flag               +0x22 u16 version (1)
+		 */
+		uint8_t limits[0x28] = { 0 };
 		put32(limits, 0x0, MAPPLE_SURFACE_ROW_ALIGN - 1);
 		put32(limits, 0x4, MAPPLE_SURFACE_ROW_ALIGN - 1);
-		put32(limits, 0xc, MAPPLE_SURFACE_MAX_DIM);
-		put32(limits, 0x10, MAPPLE_SURFACE_MAX_DIM);
+		put64(limits, 0x08, 0x10000000ULL);
+		put64(limits, 0x10, MAPPLE_SURFACE_MAX_DIM);
+		put64(limits, 0x18, MAPPLE_SURFACE_MAX_DIM);
 		limits[0x16] = 1;
+		limits[0x22] = 1;
 		mapple_surf_log_once("sel", selector);
-		return mapple_struct_out(args, limits, sizeof(limits));
+		return mapple_struct_out(args, limits,
+		    (args->structureOutputDescriptor == NULL && args->structureOutputSize < sizeof(limits)) ?
+		    args->structureOutputSize : (uint32_t)sizeof(limits));
 	}
 	case kMappleSurfaceCreate:
 		return create(args);
