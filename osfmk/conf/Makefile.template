@@ -114,6 +114,9 @@ ifeq ($(KASAN),1)
 # UBSan build-time validations disabled on KASAN builds
 else ifeq ($(BUILD_CODE_COVERAGE),1)
 # UBSan build-time validations disabled on code coverage builds
+else ifeq ($(MAPPLE_NO_VM_UBSAN_VERIFIER),1)
+# the board turns the check off: this toolchain leaves pointer-overflow checks in the
+# DEVELOPMENT-only ABI self-tests
 else
 	vm_sanitize.o_CFLAGS_ADD += ${VM_UBSAN_FLAGS}
 	vm_sanitize.o_VERIFIER = VERIFIER_NO_UBSAN_CHECKS
