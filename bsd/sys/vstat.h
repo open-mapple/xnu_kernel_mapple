@@ -27,7 +27,7 @@
  */
 /* Copyright (c) 1998 Apple Computer, Inc. All Rights Reserved */
 /*-
- *	@(#)mstat.h
+ *	@(#)vstat.h
  */
 
 #ifndef _SYS_VSTAT_H_
@@ -46,7 +46,7 @@
 
 #if !defined(_POSIX_C_SOURCE) || defined(_DARWIN_C_SOURCE)
 
-struct mstat {
+struct vstat {
 	fsid_t                  vst_volid;              /* volume identifier */
 	fsobj_id_t              vst_nodeid;             /* object's id */
 	fsobj_type_t            vst_vnodetype;  /* vnode type (VREG, VDIR, etc.) */
