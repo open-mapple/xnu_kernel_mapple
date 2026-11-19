@@ -152,11 +152,7 @@ MappleCPU::startAll(void *arg __unused, wait_result_t result __unused)
 	}
 	for (unsigned int i = 0; i < topology->num_cpus; i++) {
 		MappleCPU *cpu = __atomic_load_n(&mapple_cpus[i], __ATOMIC_ACQUIRE);
-		kern_return_t kr = processor_start(cpu->machProcessor);
-		if (kr != KERN_SUCCESS) {
-			panic("CPU: cpu=%u processor_start failed: %d", i, kr);
-		}
-		/* processor_start() is asynchronous for secondaries in this XNU. */
+		/* ml_processor_register() already booted it (processor_boot); a driver's processor_start() is a no-op. */
 		nanoseconds_to_deadline(5 * NSEC_PER_SEC, &deadline);
 		while (__atomic_load_n(&cpu->initialized, __ATOMIC_ACQUIRE) == 0 ||
 		    !mapple_cpu_signal_is_enabled(i)) {
