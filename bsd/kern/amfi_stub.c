@@ -291,7 +291,7 @@ amfi_stub_vnode_check_signature(struct vnode *vp, __unused struct label *label,
  * mp_sbx_container=0 makes it fail with ENOENT again. The first use of each
  * operation number is logged.
  */
-static uint64_t mapple_sandbox_seen;
+static uint64_t mapple_sandbox_seen[4];
 
 /* op 4's argument (libsystem_sandbox): pid (0: the caller's), audit token pointer, path buffer, its size */
 struct mapple_sandbox_path_args {
@@ -382,6 +382,31 @@ mapple_sandbox_consume(user_addr_t arg)
 	return a.handle ? copyout(&h, (user_addr_t)a.handle, sizeof(h)) : 0;
 }
 
+/*
+ * Op 0x43, sandbox_get_container_expected(bool *a, bool *b) (identical in
+ * iOS 16.7 and 18.7 libsystem_sandbox, disassembled): __sandbox_ms("Sandbox",
+ * 0x43, args) with args = { uint64_t *out_a, uint64_t *out_b }, both outputs
+ * pre-zeroed by the caller; the library returns -1 if the syscall fails and
+ * otherwise *a = (out_a != 0), *b = (out_b != 0). _container_init() (libSystem
+ * initializer in iOS 18) aborts on -1 ("sandbox_get_container_expected()
+ * failed: -1") and, on success with a == 0, skips container setup: that is
+ * the right answer for a process with no sandbox container. ENOENT, the old
+ * answer, only worked for iOS 16 because its caller reaches the call rarely.
+ */
+static int
+mapple_sandbox_container_expected(user_addr_t arg)
+{
+	user_addr_t out[2];
+	uint64_t zero = 0;
+	int error = copyin(arg, out, sizeof(out));
+	for (int i = 0; error == 0 && i < 2; i++) {
+		if (out[i] != 0) {
+			error = copyout(&zero, out[i], sizeof(zero));
+		}
+	}
+	return error;
+}
+
 static int
 mapple_sandbox_syscall(struct proc *p, int call, user_addr_t arg)
 {
@@ -394,11 +419,11 @@ mapple_sandbox_syscall(struct proc *p, int call, user_addr_t arg)
 		ext = 1;
 		PE_parse_boot_argn("mp_sbx_ext", &ext, sizeof(ext));
 	}
-	if (call >= 0 && call < 64 && !(mapple_sandbox_seen & (1ULL << call))) {
-		mapple_sandbox_seen |= 1ULL << call;
+	if (call >= 0 && call < 256 && !(mapple_sandbox_seen[call / 64] & (1ULL << (call % 64)))) {
+		mapple_sandbox_seen[call / 64] |= 1ULL << (call % 64);
 		char name[32];
 		proc_name(proc_pid(p), name, sizeof(name));
-		printf("Sandbox: %s op %d\n", name, call);
+		printf("Sandbox: %s op %d (0x%x)\n", name, call, call);
 	}
 	switch (call) {
 	case 4:         /* container path (audit token / pid) */
@@ -408,7 +433,7 @@ mapple_sandbox_syscall(struct proc *p, int call, user_addr_t arg)
 	case 6:         /* extension consume */
 		return ext ? mapple_sandbox_consume(arg) : ENOENT;
 	case 0x43:      /* container expected */
-		return ENOENT;
+		return mapple_sandbox_container_expected(arg);
 	default:
 		return 0;
 	}
