@@ -2431,6 +2431,10 @@ OSMetaClassBase::Invoke(IORPC rpc)
 	assert(rpc.sendSize >= (sizeof(IORPCMessageMach) + sizeof(IORPCMessage)));
 	message = rpc.kernelContent;
 	if (!message) {
+		/* stubs from the SDK's iig leave kernelContent unset */
+		message = IORPCMessageFromMach(rpc.message, false);
+	}
+	if (!message) {
 		return kIOReturnIPCError;
 	}
 	message->flags |= kIORPCMessageKernel;
@@ -3118,6 +3122,10 @@ IOUserServer::kernelDispatch(OSObject * obj, IORPC rpc)
 
 	message = rpc.kernelContent;
 	if (!message) {
+		/* stubs from the SDK's iig leave kernelContent unset */
+		message = IORPCMessageFromMach(rpc.message, false);
+	}
+	if (!message) {
 		return kIOReturnIPCError;
 	}
 
@@ -3542,6 +3550,10 @@ IOUserServer::rpc(IORPC rpc)
 	assert(sendSize >= (sizeof(IORPCMessageMach) + sizeof(IORPCMessage)));
 
 	message = rpc.kernelContent;
+	if (!message) {
+		/* stubs from the SDK's iig leave kernelContent unset */
+		message = IORPCMessageFromMach(rpc.message, false);
+	}
 	if (!message) {
 		return kIOReturnIPCError;
 	}
