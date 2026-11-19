@@ -39,8 +39,8 @@
  * attachments (colour primaries, transfer function, ... read by clients
  * straight from the page).
  *
- * Notifications, accelerators and shared events are accepted and ignored
- * (logged once per selector).
+ * Shared events: see "Shared events" below. Notifications and accelerators
+ * are accepted and ignored (logged once per selector).
  */
 #include "MappleSurface.h"
 #include "MappleSurfaceAddress.h"
@@ -57,6 +57,7 @@
 #include <libkern/c++/OSNumber.h>
 #include <libkern/c++/OSUnserialize.h>
 #include <sys/proc.h>
+#include <kern/clock.h>
 #include <pexpert/pexpert.h>
 
 enum {
@@ -69,6 +70,11 @@ enum {
 	kMappleSurfaceSetBulk            = 27,
 	kMappleSurfaceLookupFromPort     = 34,
 	kMappleSurfaceCreatePort         = 35,
+	kMappleSurfaceEventCreate        = 36,
+	kMappleSurfaceEventOpen          = 38,
+	kMappleSurfaceEventNotify        = 39,
+	kMappleSurfaceEventListener      = 40,
+	kMappleSurfaceEventListenerGone  = 41,
 };
 
 enum {
@@ -78,6 +84,8 @@ enum {
 	kMappleSurfaceTrapUnlock         = 3,
 	kMappleSurfaceTrapRelease        = 4,
 	kMappleSurfaceTrapReleaseFailed  = 5,
+	kMappleSurfaceTrapEventWait      = 6,
+	kMappleSurfaceTrapEventSignal    = 7,
 };
 
 #define MAPPLE_SURFACE_RESULT_SIZE       0xc68   /* iOS 18: 0x88 header + 20 planes * 0x98 */
@@ -577,6 +585,121 @@ MappleSurfaceRef::free()
 	OSObject::free();
 }
 
+/*
+ * Shared events (IOSurfaceSharedEvent, under MTLSharedEvent). IOSurface.framework 22H374:
+ *   sel 36  create: scalar [options]; out [port name, address of the event's u64 value in the caller]
+ *   sel 38  open by port name: scalar [name]; out [name, address, trace id, options]
+ *   sel 39  notify a listener: scalars [name, listener, event, block, value]; once the value reaches value, the
+ *           listener's wake port (sel 40) gets [block, event, signaled value] and the framework calls
+ *           block(event, value)
+ *   sel 40  listener (async method): the wake port, refcon = the listener
+ *   sel 41  listener gone: scalar [listener]
+ *   trap 6  wait (name, value, timeout ms): success once the value is >= value
+ *   trap 7  signal (name, value)
+ * The framework reads the value straight from memory: every event's u64 sits in one kernel page that each client
+ * maps read-only once. An event lives as long as its port; the framework's -dealloc only drops its send right.
+ * CoreAnimation 18 makes one for every display surface it allocates with a Metal device.
+ */
+#define MAPPLE_EVENT_MAX                 2048    /* u64 values in the shared area */
+
+class IOSurfaceRootUserClient;
+
+class MappleSurfaceEvent : public OSObject {
+	OSDeclareDefaultStructors(MappleSurfaceEvent);
+
+public:
+	uint32_t slot;
+	uint64_t options;
+	uint64_t traceID;
+
+	bool init() APPLE_KEXT_OVERRIDE { slot = MAPPLE_EVENT_MAX; return OSObject::init(); }
+	void free() APPLE_KEXT_OVERRIDE;
+};
+
+OSDefineMetaClassAndStructors(MappleSurfaceEvent, OSObject);
+
+struct mapple_event_listener {                  /* sel 40 */
+	struct mapple_event_listener *next;
+	IOSurfaceRootUserClient *client;        /* not retained: dropped in eventsGone() */
+	uint64_t refcon;
+	OSAsyncReference64 ref;
+};
+
+struct mapple_event_note {                      /* sel 39 */
+	struct mapple_event_note *next;
+	MappleSurfaceEvent *event;              /* not retained: dropped in the event's free() */
+	struct mapple_event_listener *listener;
+	uint64_t block, eventArg, value;
+};
+
+static IOLock                       *mapple_event_lock;     /* everything below */
+static IOBufferMemoryDescriptor     *mapple_event_values;
+static uint64_t                      mapple_event_used[MAPPLE_EVENT_MAX / 64];
+static struct mapple_event_listener *mapple_event_listeners;
+static struct mapple_event_note     *mapple_event_notes;
+static uint64_t                      mapple_event_next_trace = 1;
+static uint32_t                      mapple_event_live, mapple_event_peak, mapple_event_pending;
+static uint64_t                      mapple_event_signals, mapple_event_waits, mapple_event_timeouts,
+    mapple_event_notified;
+
+/* mp_surf_events (1 default): =0 answers the shared event calls as before (zeros; traps 6 and 7 refused) */
+static bool
+mapple_event_on(void)
+{
+	static int on = -1;
+	if (on < 0) {
+		int v = 1;
+		PE_parse_boot_argn("mp_surf_events", &v, sizeof(v));
+		on = v != 0;
+	}
+	return on;
+}
+
+static volatile uint64_t *
+mapple_event_value(uint32_t slot)
+{
+	return (volatile uint64_t *)mapple_event_values->getBytesNoCopy() + slot;
+}
+
+void
+MappleSurfaceEvent::free()
+{
+	if (slot < MAPPLE_EVENT_MAX) {
+		IOLockLock(mapple_event_lock);
+		for (struct mapple_event_note **p = &mapple_event_notes; *p != NULL;) {
+			struct mapple_event_note *n = *p;
+			if (n->event == this) {
+				*p = n->next;
+				IOFreeType(n, struct mapple_event_note);
+				mapple_event_pending--;
+			} else {
+				p = &n->next;
+			}
+		}
+		*mapple_event_value(slot) = 0;
+		mapple_event_used[slot / 64] &= ~(1ULL << (slot % 64));
+		mapple_event_live--;
+		IOLockUnlock(mapple_event_lock);
+	}
+	OSObject::free();
+}
+
+/* The event behind a port name of task, retained, or NULL. */
+static MappleSurfaceEvent *
+mapple_event_copy(task_t task, uint64_t name)
+{
+	OSObject *obj = NULL;
+	if (mapple_event_lock == NULL ||
+	    IOUserClient::copyObjectForPortNameInTask(task, (mach_port_name_t)name, &obj) != kIOReturnSuccess) {
+		return NULL;
+	}
+	MappleSurfaceEvent *e = OSDynamicCast(MappleSurfaceEvent, obj);
+	if (e == NULL) {
+		OSSafeReleaseNULL(obj);
+	}
+	return e;
+}
+
 class IOCoreSurfaceRoot : public IOService {
 	OSDeclareDefaultStructors(IOCoreSurfaceRoot);
 
@@ -593,6 +716,14 @@ IOCoreSurfaceRoot::start(IOService *provider)
 		return false;
 	}
 	mapple_surface_init_lock();
+	if (mapple_event_on() && mapple_event_lock == NULL) {
+		mapple_event_values = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task,
+		    kIODirectionInOut | kIOMemoryKernelUserShared, round_page(MAPPLE_EVENT_MAX * 8), page_size);
+		if (mapple_event_values != NULL) {
+			bzero(mapple_event_values->getBytesNoCopy(), round_page(MAPPLE_EVENT_MAX * 8));
+			mapple_event_lock = IOLockAlloc();
+		}
+	}
 	setProperty(kIOUserClientClassKey, "IOSurfaceRootUserClient");
 	registerService();
 	IOLog("SURF: IOCoreSurfaceRoot registered\n");
@@ -612,6 +743,12 @@ class IOSurfaceRootUserClient : public IOUserClient {
 	IOReturn create(IOExternalMethodArguments *args);
 	IOReturn values(uint32_t selector, IOExternalMethodArguments *args);
 
+	IOMemoryMap *fEventMap;
+	uint64_t eventAddress(uint32_t slot);
+	IOReturn events(uint32_t selector, IOExternalMethodArguments *args);
+	void eventsGone(void);
+	static void eventFireLocked(MappleSurfaceEvent *e);
+
 public:
 	bool initWithTask(task_t owningTask, void *securityID, UInt32 type) APPLE_KEXT_OVERRIDE;
 	void free() APPLE_KEXT_OVERRIDE;
@@ -627,6 +764,8 @@ public:
 	IOReturn trapLock(void *id, void *options, void *seedOut, void *, void *, void *);
 	IOReturn trapUnlock(void *id, void *options, void *seedOut, void *, void *, void *);
 	IOReturn trapRelease(void *id, void *, void *, void *, void *, void *);
+	IOReturn trapEventWait(void *name, void *value, void *timeoutMS, void *, void *, void *);
+	IOReturn trapEventSignal(void *name, void *value, void *, void *, void *, void *);
 };
 
 OSDefineMetaClassAndStructors(IOSurfaceRootUserClient, IOUserClient);
@@ -661,6 +800,7 @@ IOSurfaceRootUserClient::initWithTask(task_t owningTask, void *securityID, UInt3
 void
 IOSurfaceRootUserClient::free()
 {
+	eventsGone();
 	OSSafeReleaseNULL(fRefs);
 	if (fLock != NULL) {
 		IOLockFree(fLock);
@@ -675,6 +815,7 @@ IOSurfaceRootUserClient::clientClose(void)
 	IOLockLock(fLock);
 	fRefs->flushCollection();
 	IOLockUnlock(fLock);
+	eventsGone();
 	terminate();
 	return kIOReturnSuccess;
 }
@@ -1301,12 +1442,323 @@ IOSurfaceRootUserClient::values(uint32_t selector, IOExternalMethodArguments *ar
 	return ret;
 }
 
+/* This client's address of an event value; the area is mapped into the task at the first use. */
+uint64_t
+IOSurfaceRootUserClient::eventAddress(uint32_t slot)
+{
+	IOLockLock(fLock);
+	IOMemoryMap *map = fEventMap;
+	IOLockUnlock(fLock);
+	if (map == NULL) {
+		map = mapple_event_values->createMappingInTask(fTask, 0, kIOMapAnywhere | kIOMapReadOnly);
+		if (map == NULL) {
+			return 0;
+		}
+		IOLockLock(fLock);
+		if (fEventMap == NULL) {
+			fEventMap = map;
+			map = NULL;
+		}
+		IOMemoryMap *won = fEventMap;
+		IOLockUnlock(fLock);
+		OSSafeReleaseNULL(map);         /* another thread mapped it meanwhile */
+		map = won;
+	}
+	return map->getAddress() + 8ULL * slot;
+}
+
+/* The notes of e whose value was reached go to their listeners. Event lock held. */
+void
+IOSurfaceRootUserClient::eventFireLocked(MappleSurfaceEvent *e)
+{
+	uint64_t v = *mapple_event_value(e->slot);
+	for (struct mapple_event_note **p = &mapple_event_notes; *p != NULL;) {
+		struct mapple_event_note *n = *p;
+		if (n->event != e || v < n->value) {
+			p = &n->next;
+			continue;
+		}
+		io_user_reference_t args[3] = { n->block, n->eventArg, v };
+		sendAsyncResult64(n->listener->ref, kIOReturnSuccess, args, 3);
+		*p = n->next;
+		IOFreeType(n, struct mapple_event_note);
+		mapple_event_pending--;
+		mapple_event_notified++;
+	}
+}
+
+static bool
+mapple_event_selector(uint32_t selector)
+{
+	return selector == kMappleSurfaceEventCreate || selector == kMappleSurfaceEventOpen ||
+	       selector == kMappleSurfaceEventNotify || selector == kMappleSurfaceEventListener ||
+	       selector == kMappleSurfaceEventListenerGone;
+}
+
+IOReturn
+IOSurfaceRootUserClient::events(uint32_t selector, IOExternalMethodArguments *args)
+{
+	const uint64_t *in = args->scalarInput;
+	uint32_t nin = args->scalarInputCount;
+	mapple_surf_log_once("sel", selector);
+
+	switch (selector) {
+	case kMappleSurfaceEventCreate: {
+		if (args->scalarOutputCount < 2) {
+			return kIOReturnBadArgument;
+		}
+		MappleSurfaceEvent *e = OSTypeAlloc(MappleSurfaceEvent);
+		if (e == NULL || !e->init()) {
+			OSSafeReleaseNULL(e);
+			return kIOReturnNoMemory;
+		}
+		IOLockLock(mapple_event_lock);
+		for (uint32_t i = 0; i < MAPPLE_EVENT_MAX; i++) {
+			if (!(mapple_event_used[i / 64] & (1ULL << (i % 64)))) {
+				mapple_event_used[i / 64] |= 1ULL << (i % 64);
+				e->slot = i;
+				break;
+			}
+		}
+		if (e->slot < MAPPLE_EVENT_MAX) {
+			*mapple_event_value(e->slot) = 0;
+			e->options = nin > 0 ? in[0] : 0;
+			e->traceID = mapple_event_next_trace++;
+			if (++mapple_event_live > mapple_event_peak) {
+				mapple_event_peak = mapple_event_live;
+			}
+		}
+		IOLockUnlock(mapple_event_lock);
+		if (e->slot >= MAPPLE_EVENT_MAX) {
+			IOLog("SURF: all %u shared events in use\n", MAPPLE_EVENT_MAX);
+			e->release();
+			return kIOReturnNoResources;
+		}
+		uint64_t addr = eventAddress(e->slot);
+		mach_port_name_t name = 0;
+		if (addr != 0) {
+			IOUserClient::copyPortNameForObjectInTask(fTask, e, &name);
+		}
+		e->release();                   /* the port holds it from here */
+		if (name == 0) {
+			return addr == 0 ? kIOReturnVMError : kIOReturnNoResources;
+		}
+		args->scalarOutput[0] = name;
+		args->scalarOutput[1] = addr;
+		args->scalarOutputCount = 2;
+		return kIOReturnSuccess;
+	}
+	case kMappleSurfaceEventOpen: {
+		MappleSurfaceEvent *e = nin > 0 ? mapple_event_copy(fTask, in[0]) : NULL;
+		if (e == NULL) {
+			return kIOReturnNotFound;
+		}
+		uint64_t out[4] = { in[0], eventAddress(e->slot), e->traceID, e->options };
+		e->release();
+		if (out[1] == 0) {
+			return kIOReturnVMError;
+		}
+		uint32_t n = args->scalarOutputCount < 4 ? args->scalarOutputCount : 4;
+		memcpy(args->scalarOutput, out, n * sizeof(out[0]));
+		args->scalarOutputCount = n;
+		return kIOReturnSuccess;
+	}
+	case kMappleSurfaceEventNotify: {
+		if (nin < 5) {
+			return kIOReturnBadArgument;
+		}
+		MappleSurfaceEvent *e = mapple_event_copy(fTask, in[0]);
+		if (e == NULL) {
+			return kIOReturnNotFound;
+		}
+		struct mapple_event_note *n = IOMallocType(struct mapple_event_note);
+		IOReturn ret = kIOReturnNotFound;
+		IOLockLock(mapple_event_lock);
+		for (struct mapple_event_listener *l = mapple_event_listeners; l != NULL; l = l->next) {
+			if (l->client == this && l->refcon == in[1]) {
+				n->event = e;
+				n->listener = l;
+				n->block = in[3];
+				n->eventArg = in[2];
+				n->value = in[4];
+				n->next = mapple_event_notes;
+				mapple_event_notes = n;
+				n = NULL;
+				mapple_event_pending++;
+				eventFireLocked(e);    /* already reached: right away */
+				ret = kIOReturnSuccess;
+				break;
+			}
+		}
+		IOLockUnlock(mapple_event_lock);
+		if (n != NULL) {
+			IOFreeType(n, struct mapple_event_note);
+		}
+		e->release();
+		return ret;
+	}
+	case kMappleSurfaceEventListener: {
+		if (args->asyncReference == NULL || args->asyncReferenceCount <= kIOAsyncCalloutRefconIndex) {
+			return kIOReturnBadArgument;
+		}
+		struct mapple_event_listener *l = IOMallocType(struct mapple_event_listener);
+		bcopy(args->asyncReference, l->ref, sizeof(OSAsyncReference64));
+		l->refcon = l->ref[kIOAsyncCalloutRefconIndex];
+		l->client = this;
+		IOLockLock(mapple_event_lock);
+		l->next = mapple_event_listeners;
+		mapple_event_listeners = l;
+		IOLockUnlock(mapple_event_lock);
+		return kIOReturnSuccess;        /* the wake port's send right is ours until eventsGone() */
+	}
+	case kMappleSurfaceEventListenerGone: {
+		struct mapple_event_listener *gone = NULL;
+		IOLockLock(mapple_event_lock);
+		for (struct mapple_event_listener **p = &mapple_event_listeners; *p != NULL;) {
+			struct mapple_event_listener *l = *p;
+			if (l->client == this && nin > 0 && l->refcon == in[0]) {
+				*p = l->next;
+				l->next = gone;
+				gone = l;
+			} else {
+				p = &l->next;
+			}
+		}
+		for (struct mapple_event_note **p = &mapple_event_notes; *p != NULL;) {
+			struct mapple_event_note *n = *p;
+			bool drop = false;
+			for (struct mapple_event_listener *l = gone; l != NULL && !drop; l = l->next) {
+				drop = n->listener == l;
+			}
+			if (drop) {
+				*p = n->next;
+				IOFreeType(n, struct mapple_event_note);
+				mapple_event_pending--;
+			} else {
+				p = &n->next;
+			}
+		}
+		IOLockUnlock(mapple_event_lock);
+		while (gone != NULL) {
+			struct mapple_event_listener *l = gone;
+			gone = l->next;
+			IOUserClient::releaseAsyncReference64(l->ref);
+			IOFreeType(l, struct mapple_event_listener);
+		}
+		return kIOReturnSuccess;
+	}
+	}
+	return kIOReturnUnsupported;
+}
+
+/* The client closed or died: its listeners, their pending notes and its mapping of the values go. */
+void
+IOSurfaceRootUserClient::eventsGone(void)
+{
+	if (mapple_event_lock == NULL) {
+		return;
+	}
+	struct mapple_event_listener *gone = NULL;
+	IOLockLock(mapple_event_lock);
+	for (struct mapple_event_note **p = &mapple_event_notes; *p != NULL;) {
+		struct mapple_event_note *n = *p;
+		if (n->listener->client == this) {
+			*p = n->next;
+			IOFreeType(n, struct mapple_event_note);
+			mapple_event_pending--;
+		} else {
+			p = &n->next;
+		}
+	}
+	for (struct mapple_event_listener **p = &mapple_event_listeners; *p != NULL;) {
+		struct mapple_event_listener *l = *p;
+		if (l->client == this) {
+			*p = l->next;
+			l->next = gone;
+			gone = l;
+		} else {
+			p = &l->next;
+		}
+	}
+	IOLockUnlock(mapple_event_lock);
+	while (gone != NULL) {
+		struct mapple_event_listener *l = gone;
+		gone = l->next;
+		IOUserClient::releaseAsyncReference64(l->ref);
+		IOFreeType(l, struct mapple_event_listener);
+	}
+	IOLockLock(fLock);
+	IOMemoryMap *map = fEventMap;
+	fEventMap = NULL;
+	IOLockUnlock(fLock);
+	OSSafeReleaseNULL(map);
+}
+
+IOReturn
+IOSurfaceRootUserClient::trapEventWait(void *name, void *value, void *timeoutMS, void *, void *, void *)
+{
+	MappleSurfaceEvent *e = mapple_event_copy(fTask, (uintptr_t)name);
+	if (e == NULL) {
+		return kIOReturnNotFound;
+	}
+	uint64_t want = (uintptr_t)value, ms = (uintptr_t)timeoutMS, deadline = 0;
+	if (ms != 0 && ms <= UINT32_MAX) {
+		clock_interval_to_deadline((uint32_t)ms, kMillisecondScale, &deadline);
+	}
+	IOReturn ret = kIOReturnSuccess;
+	IOLockLock(mapple_event_lock);
+	mapple_event_waits++;
+	while (*mapple_event_value(e->slot) < want) {
+		if (ms == 0) {
+			ret = kIOReturnTimeout;
+			break;
+		}
+		int r = deadline != 0 ? IOLockSleepDeadline(mapple_event_lock, e, deadline, THREAD_ABORTSAFE) :
+		    IOLockSleep(mapple_event_lock, e, THREAD_ABORTSAFE);     /* longer than 49 days: no deadline */
+		if (r == THREAD_TIMED_OUT) {
+			ret = kIOReturnTimeout;
+			break;
+		}
+		if (r == THREAD_INTERRUPTED) {
+			ret = kIOReturnAborted;
+			break;
+		}
+	}
+	if (ret == kIOReturnTimeout) {
+		mapple_event_timeouts++;
+	}
+	IOLockUnlock(mapple_event_lock);
+	e->release();
+	return ret;
+}
+
+IOReturn
+IOSurfaceRootUserClient::trapEventSignal(void *name, void *value, void *, void *, void *, void *)
+{
+	MappleSurfaceEvent *e = mapple_event_copy(fTask, (uintptr_t)name);
+	if (e == NULL) {
+		return kIOReturnNotFound;
+	}
+	IOLockLock(mapple_event_lock);
+	*mapple_event_value(e->slot) = (uintptr_t)value;
+	mapple_event_signals++;
+	IOLockWakeup(mapple_event_lock, e, false);
+	eventFireLocked(e);
+	IOLockUnlock(mapple_event_lock);
+	e->release();
+	return kIOReturnSuccess;
+}
+
 IOReturn
 IOSurfaceRootUserClient::externalMethod(uint32_t selector, IOExternalMethodArguments *args,
     __unused IOExternalMethodDispatch *dispatch, __unused OSObject *target,
     __unused void *reference)
 {
 	uint64_t arg0 = args->scalarInputCount > 0 ? args->scalarInput[0] : 0;
+
+	if (mapple_event_lock != NULL && mapple_event_selector(selector)) {
+		return events(selector, args);
+	}
 
 	switch (selector) {
 	case kMappleSurfaceLimits: {
@@ -1503,12 +1955,15 @@ static IOExternalTrap mapple_surface_traps[] = {
 	[kMappleSurfaceTrapUnlock]        = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapUnlock },
 	[kMappleSurfaceTrapRelease]       = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapRelease },
 	[kMappleSurfaceTrapReleaseFailed] = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapRelease },
+	[kMappleSurfaceTrapEventWait]     = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapEventWait },
+	[kMappleSurfaceTrapEventSignal]   = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapEventSignal },
 };
 
 IOExternalTrap *
 IOSurfaceRootUserClient::getTargetAndTrapForIndex(IOService **targetP, UInt32 index)
 {
-	if (index >= sizeof(mapple_surface_traps) / sizeof(mapple_surface_traps[0])) {
+	if (index >= sizeof(mapple_surface_traps) / sizeof(mapple_surface_traps[0]) ||
+	    ((index == kMappleSurfaceTrapEventWait || index == kMappleSurfaceTrapEventSignal) && mapple_event_lock == NULL)) {
 		mapple_surf_log_once("trap", index);
 		return NULL;
 	}
@@ -1688,5 +2143,29 @@ mapple_surface_list(__unused struct sysctl_oid *oidp, __unused void *arg1, __unu
 }
 SYSCTL_PROC(_kern, OID_AUTO, mapple_surf_list, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
     0, 0, mapple_surface_list, "A", "every live IOSurface: size, format, users, maker, GPU jobs; totals");
+
+static int
+mapple_surface_events_info(__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2,
+    struct sysctl_req *req)
+{
+	char buf[192];
+	uint32_t listeners = 0;
+	if (mapple_event_lock == NULL) {
+		snprintf(buf, sizeof(buf), "off (mp_surf_events=0)");
+	} else {
+		IOLockLock(mapple_event_lock);
+		for (struct mapple_event_listener *l = mapple_event_listeners; l != NULL; l = l->next) {
+			listeners++;
+		}
+		snprintf(buf, sizeof(buf), "events %u peak %u listeners %u pending %u signals %llu waits %llu "
+		    "timeouts %llu notified %llu", mapple_event_live, mapple_event_peak, listeners, mapple_event_pending,
+		    mapple_event_signals, mapple_event_waits, mapple_event_timeouts, mapple_event_notified);
+		IOLockUnlock(mapple_event_lock);
+	}
+	return SYSCTL_OUT(req, buf, strlen(buf) + 1);
+}
+
+SYSCTL_PROC(_kern, OID_AUTO, mapple_surf_events, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
+    0, 0, mapple_surface_events_info, "A", "IOSurface shared events: live, listeners, signals, waits");
 #endif /* DEVELOPMENT || DEBUG */
 #endif /* MAPPLE_PLATFORM */
