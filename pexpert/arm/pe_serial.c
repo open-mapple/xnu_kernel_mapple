@@ -1027,7 +1027,13 @@ serial_init(void)
 	// Return early if no serial device phandle was specified either in the
 	// devicetree or via bootarg.
 	if (!serial_device_phandle_specified) {
-		return 0;
+		/* the boot framebuffer console alone: initialized once, and it is the serial console */
+		for (fns = gPESF; fns != NULL; fns = fns->next) {
+			serial_do_transmit = 1;
+			fns->init();
+		}
+		uart_initted = true;
+		return gPESF != NULL;
 	}
 
 	// Look at the "compatible" string in the devicetree node referenced by the
