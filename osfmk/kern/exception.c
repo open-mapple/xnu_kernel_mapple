@@ -909,7 +909,8 @@ exception_triage(
 }
 
 #if defined(MAPPLE_PLATFORM)
-#include <vm/vm_shared_region.h>
+#include <vm/vm_shared_region_xnu.h>
+#include <vm/vm_map_internal.h>
 #include <arm/thread.h>
 
 /*
