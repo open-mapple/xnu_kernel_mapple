@@ -1189,7 +1189,7 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
 {
 #pragma clang diagnostic pop
 
-#if defined(MAPPLE_EARLY_CONSOLE) && defined(VIVA_EARLY_CONSOLE)
+#ifdef EARLY_CONSOLE
 	/* No CPU/thread/debugger state is required for this first panic copy. */
 	early_console_panic(panic_format_str, panic_args);
 #endif

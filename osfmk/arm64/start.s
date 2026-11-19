@@ -28,6 +28,7 @@
 #include "assym.s"
 #include <arm64/asm.h>
 #include <arm64/proc_reg.h>
+#include <arm64/early_console.h>
 #include <arm64/machine_machdep.h>
 #include <arm64/proc_reg.h>
 #include <pexpert/arm64/board_config.h>
@@ -522,12 +523,12 @@ LEXT(start_first_cpu)
 	mov		x20, x0
 	mov		x21, #0
 
-#if defined(MAPPLE_EARLY_CONSOLE) && defined(VIVA_EARLY_CONSOLE)
+#ifdef EARLY_CONSOLE
 	/* Stage 0: white 64x32 band, no stack or page tables needed. */
-	MOV64	x0, (0x7bc10000 + 2368 * 4352)	/* viva LK framebuffer, pitch 1088 px */
+	MOV64	x0, EARLY_CONSOLE_STAGE0
 	mov		w1, #-1
 	mov		x2, #32
-	mov		x4, #4352
+	mov		x4, #EARLY_CONSOLE_FB_ROWBYTES
 Lmapple_mark_row:
 	mov		x3, #64
 	mov		x5, x0
@@ -687,7 +688,7 @@ Lkernelcache_base_found:
 	lsr		x5,  x24, #(ARM_TT_L2_SHIFT)
 	create_bootstrap_mapping x14, x15, x5, x3, x2, x9, x10, x11, x12, x13
 
-#if defined(MAPPLE_EARLY_CONSOLE) && defined(VIVA_EARLY_CONSOLE)
+#ifdef EARLY_CONSOLE
 	/*
 	 * Splash framebuffer: one 32MB Device block in the EXISTING V=P
 	 * L2 table. Both framebuffer and RAM use L1 index 0; another call to
@@ -695,7 +696,7 @@ Lkernelcache_base_found:
 	 * MT6781 uses 16K pages and all bring-up RAM is below 4GB, so the first
 	 * V=P L2 page is bootstrap_pagetables + 2*PGBYTES.
 	 */
-	MOV64	x10, 0x7a000000	/* 32MB block holding the viva framebuffer start */
+	MOV64	x10, EARLY_CONSOLE_FB_BLOCK	/* 32MB block holding the framebuffer start */
 	MOV64	x11, (ARM_TTE_TYPE_BLOCK | ARM_TTE_VALID | ARM_TTE_BLOCK_SH(SH_OUTER_MEMORY) | ARM_TTE_BLOCK_ATTRINDX(CACHE_ATTRINDX_DISABLE) | ARM_TTE_BLOCK_AF | ARM_TTE_BLOCK_PNX | ARM_TTE_BLOCK_NX)
 	orr		x11, x11, x10
 	and		x12, x10, #(ARM_TT_L2_INDEX_MASK)

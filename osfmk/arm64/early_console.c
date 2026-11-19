@@ -1,5 +1,5 @@
 /*
- * Bootstrap console (Redmi Note 11 Pro 4G / viva). No allocation, locks, ADT parsing or
+ * Bootstrap console (MT6781: viva, spaced). No allocation, locks, ADT parsing or
  * per-CPU state: panic() can reach this before a current thread exists.
  * start.s maps the splash framebuffer VA=PA as Normal Non-Cacheable memory.
  * arm_vm_init installs a reserved kernel VA alias before removing TTBR0;
@@ -7,7 +7,7 @@
  */
 #include <arm64/early_console.h>
 
-#if defined(MAPPLE_EARLY_CONSOLE) && defined(VIVA_EARLY_CONSOLE)
+#ifdef EARLY_CONSOLE
 #include <stdint.h>
 #include <kern/misc_protos.h>
 
