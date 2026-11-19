@@ -86,6 +86,8 @@ enum {
 	kMappleSurfaceTrapReleaseFailed  = 5,
 	kMappleSurfaceTrapEventWait      = 6,
 	kMappleSurfaceTrapEventSignal    = 7,
+	kMappleSurfaceTrapRemoveBridged  = 8,
+	kMappleSurfaceTrapRemoveBulk     = 9,
 };
 
 #define MAPPLE_SURFACE_RESULT_SIZE       0xc68   /* iOS 18: 0x88 header + 20 planes * 0x98 */
@@ -766,6 +768,8 @@ public:
 	IOReturn trapRelease(void *id, void *, void *, void *, void *, void *);
 	IOReturn trapEventWait(void *name, void *value, void *timeoutMS, void *, void *, void *);
 	IOReturn trapEventSignal(void *name, void *value, void *, void *, void *, void *);
+	IOReturn trapRemoveBridged(void *id, void *generationOut, void *, void *, void *, void *);
+	IOReturn trapRemoveBulk(void *id, void *mask, void *, void *, void *, void *);
 };
 
 OSDefineMetaClassAndStructors(IOSurfaceRootUserClient, IOUserClient);
@@ -1948,6 +1952,66 @@ IOSurfaceRootUserClient::trapRelease(void *id, void *, void *, void *, void *, v
 	return ref != NULL ? kIOReturnSuccess : kIOReturnNotFound;
 }
 
+/* mp_surf_rmtraps (1 default): =0 refuses traps 8 and 9 as before */
+static bool
+mapple_surface_rmtraps_on(void)
+{
+	static int on = -1;
+	if (on < 0) {
+		int v = 1;
+		PE_parse_boot_argn("mp_surf_rmtraps", &v, sizeof(v));
+		on = v != 0;
+	}
+	return on;
+}
+
+/*
+ * Trap 8 (id, u32 *generation), iOS 18: CoreVideo's bridged values go when a buffer is reused. The framework drops
+ * them from its own cache and takes the generation back.
+ * The values stay in the kernel (sel 54's key list is not kept), so another process still reads them; keep the
+ * keys from sel 54 and remove them here if a stale CoreVideo attachment ever shows.
+ */
+IOReturn
+IOSurfaceRootUserClient::trapRemoveBridged(void *id, void *generationOut, void *, void *, void *, void *)
+{
+	MappleSurface *s = mapple_surface_held(fLock, fRefs, (uint32_t)(uintptr_t)id);
+	if (s == NULL) {
+		return kIOReturnNotFound;
+	}
+	uint32_t gen;
+	memcpy(&gen, (uint8_t *)s->state->getBytesNoCopy() + MAPPLE_SURFACE_STATE_VALUE_GEN, 4);
+	s->release();
+	if (generationOut != NULL && copyout(&gen, (user_addr_t)generationOut, sizeof(gen)) != 0) {
+		return kIOReturnBadArgument;
+	}
+	return kIOReturnSuccess;
+}
+
+/* Trap 9 (id, mask), iOS 18: the bulk attachment fields of mask are cleared in the state page clients read. */
+IOReturn
+IOSurfaceRootUserClient::trapRemoveBulk(void *id, void *mask, void *, void *, void *, void *)
+{
+	MappleSurface *s = mapple_surface_held(fLock, fRefs, (uint32_t)(uintptr_t)id);
+	if (s == NULL) {
+		return kIOReturnNotFound;
+	}
+	uint64_t m = (uintptr_t)mask;
+	uint8_t *bulk = (uint8_t *)s->state->getBytesNoCopy() + MAPPLE_SURFACE_STATE_BULK;
+	IOLockLock(mapple_surface_lock);
+	if ((m & 0x3ffff) == 0x3ffff) {
+		bzero(bulk, MAPPLE_SURFACE_BULK_SIZE);  /* the framework's "all": 18 fields, 15 of them known here */
+	} else {
+		for (uint32_t bit = 0; bit < 15; bit++) {
+			if (m & (1ULL << bit)) {
+				bzero(bulk + mapple_surface_bulk_fields[bit].off, mapple_surface_bulk_fields[bit].len);
+			}
+		}
+	}
+	IOLockUnlock(mapple_surface_lock);
+	s->release();
+	return kIOReturnSuccess;
+}
+
 static IOExternalTrap mapple_surface_traps[] = {
 	[kMappleSurfaceTrapIncrementUse]  = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapUseCount },
 	[kMappleSurfaceTrapDecrementUse]  = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapUseCountDown },
@@ -1957,13 +2021,17 @@ static IOExternalTrap mapple_surface_traps[] = {
 	[kMappleSurfaceTrapReleaseFailed] = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapRelease },
 	[kMappleSurfaceTrapEventWait]     = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapEventWait },
 	[kMappleSurfaceTrapEventSignal]   = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapEventSignal },
+	[kMappleSurfaceTrapRemoveBridged] = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapRemoveBridged },
+	[kMappleSurfaceTrapRemoveBulk]    = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapRemoveBulk },
 };
 
 IOExternalTrap *
 IOSurfaceRootUserClient::getTargetAndTrapForIndex(IOService **targetP, UInt32 index)
 {
 	if (index >= sizeof(mapple_surface_traps) / sizeof(mapple_surface_traps[0]) ||
-	    ((index == kMappleSurfaceTrapEventWait || index == kMappleSurfaceTrapEventSignal) && mapple_event_lock == NULL)) {
+	    ((index == kMappleSurfaceTrapEventWait || index == kMappleSurfaceTrapEventSignal) && mapple_event_lock == NULL) ||
+	    ((index == kMappleSurfaceTrapRemoveBridged || index == kMappleSurfaceTrapRemoveBulk) &&
+	    !mapple_surface_rmtraps_on())) {
 		mapple_surf_log_once("trap", index);
 		return NULL;
 	}
