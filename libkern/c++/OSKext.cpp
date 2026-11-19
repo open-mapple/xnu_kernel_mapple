@@ -68,6 +68,7 @@ extern "C" {
 
 #include <vm/vm_kern_xnu.h>
 #include <sys/sysctl.h>
+#include <sys/proc.h>
 #include <kern/task.h>
 #include <os/cpp_util.h>
 
@@ -10389,7 +10390,13 @@ OSKext::handleRequest(
 	    predicate->isEqualTo(kKextRequestPredicateAuxKCBundleAvailable) ||
 	    predicate->isEqualTo(kKextRequestPredicateDaemonReady)) {
 		if (!iokitDaemonAvailable()) {
-			panic("Received unexpected request in environment where " kIOKitDaemonName " is unavailable");
+			/* MT6781: no IOKit daemon by design (see iokitDaemonAvailable); refuse instead of panicking */
+			char who[32];
+			proc_selfname(who, sizeof(who));
+			printf("OSKext: '%s' request from %s refused: no " kIOKitDaemonName "\n",
+			    predicate->getCStringNoCopy(), who);
+			result = kOSKextReturnUnsupported;
+			goto finish;
 		}
 		if (hostPriv == HOST_PRIV_NULL) {
 			OSKextLog(/* kext */ NULL,
@@ -12906,7 +12913,9 @@ OSKext::requestDaemonLaunch(
 		return kOSKextReturnInvalidArgument;
 	}
 	if (!iokitDaemonAvailable()) {
-		panic("Received unexpected request in environment where " kIOKitDaemonName " is unavailable");
+		/* MT6781: no IOKit daemon by design (see iokitDaemonAvailable); no dext launch */
+		printf("OSKext: dext launch of %s refused: no " kIOKitDaemonName "\n", kextIdentifier->getCStringNoCopy());
+		return kOSKextReturnUnsupported;
 	}
 
 	if (serverDUI != NULL) {
