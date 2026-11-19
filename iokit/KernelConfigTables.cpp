@@ -74,7 +74,6 @@ const char * gIOKernelConfigTables =
     "     'IOMatchCategory' = IOCoreSurfaceRoot;"
     "   },"
     "   {"
-    "   {"
     "     'IOClass'         = MappleGIC;"
     "     'IOProviderClass' = IOPlatformDevice;"
     "     'IONameMatch'     = 'arm,gic-v3';"
