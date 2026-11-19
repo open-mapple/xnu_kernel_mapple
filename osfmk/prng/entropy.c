@@ -40,10 +40,6 @@
 #include <machine/machine_routines.h>
 #include <libkern/section_keywords.h>
 #include <sys/cdefs.h>
-#if defined(MAPPLE_PLATFORM)
-#include <corecrypto/ccdigest.h>
-#include <corecrypto/ccsha2.h>
-#endif
 
 // The number of samples we can hold in an entropy buffer.
 #define ENTROPY_MAX_SAMPLE_COUNT (2048)
@@ -471,38 +467,6 @@ entropy_health_test(uint32_t sample_count, entropy_sample_t *samples, __assert_o
 	}
 
 	return result;
-}
-
-/* MT6781 uses the same built-in digest as early_random, without a kext. */
-static void
-entropy_hash_init(void)
-{
-#if defined(MAPPLE_PLATFORM)
-	ccdigest_init(&ccsha256_ltc_di, entropy_data.sha256_ctx);
-#else
-	SHA256_Init(&entropy_data.sha256_ctx);
-#endif
-}
-
-static void
-entropy_hash_update(const void *data, size_t nbytes)
-{
-#if defined(MAPPLE_PLATFORM)
-	ccdigest_update(&ccsha256_ltc_di, entropy_data.sha256_ctx, nbytes, data);
-#else
-	SHA256_Update(&entropy_data.sha256_ctx, data, nbytes);
-#endif
-}
-
-static void
-entropy_hash_final(void *out)
-{
-#if defined(MAPPLE_PLATFORM)
-	ccdigest_final(&ccsha256_ltc_di, entropy_data.sha256_ctx, out);
-	ccdigest_ctx_clear(CCSHA256_STATE_SIZE, CCSHA256_BLOCK_SIZE, entropy_data.sha256_ctx);
-#else
-	SHA256_Final(out, &entropy_data.sha256_ctx);
-#endif
 }
 
 int32_t
