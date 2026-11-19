@@ -947,9 +947,9 @@ mapple_crash_log(const char *name, int pid, int sig, uint64_t code, uint64_t sub
 	    get_saved_state_pc(ss), get_saved_state_lr(ss), get_saved_state_sp(ss), fp,
 	    (uint64_t)saved_state64(ss)->far);
 
-	char line[200];
+	char line[512];
 	int n = snprintf(line, sizeof(line), "CRASH %s bt", name);
-	for (int i = 0; i < 10 && fp != 0 && (fp & 7) == 0 && n < (int)sizeof(line) - 20; i++) {
+	for (int i = 0; i < 24 && fp != 0 && (fp & 7) == 0 && n < (int)sizeof(line) - 20; i++) {
 		uint64_t frame[2];
 		if (copyin((user_addr_t)fp, frame, sizeof(frame)) != 0) {
 			break;
