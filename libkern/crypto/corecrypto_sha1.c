@@ -16,7 +16,7 @@ setCount(SHA1_CTX *ctx, uint64_t count)
 	ctx->c.b64[0] = count;
 }
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 /*
  * MT6781 has no corecrypto kext (g_crypto_funcs stays NULL). SHA-1 uses
  * BearSSL's portable implementation (libkern/crypto/bearssl_sha1.c), with
@@ -70,7 +70,7 @@ SHA1Final(void *digest, SHA1_CTX *ctx)
 	br_sha1_out(&br_ctx, digest);
 }
 
-#else /* !ARM64_BOARD_CONFIG_MT6781 */
+#else /* !MAPPLE_PLATFORM */
 
 /* Copy a ccdigest ctx into a legacy SHA1 context */
 static void
@@ -125,7 +125,7 @@ SHA1Final(void *digest, SHA1_CTX *ctx)
 	ccdigest_final(di, di_ctx, digest);
 }
 
-#endif /* !ARM64_BOARD_CONFIG_MT6781 */
+#endif /* !MAPPLE_PLATFORM */
 
 /* This is not publicised in header, but exported in libkern.exports */
 void SHA1Final_r(SHA1_CTX *context, void *digest);

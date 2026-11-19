@@ -5,7 +5,7 @@
  */
 #include <pexpert/arm64/board_config.h>
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <IOKit/IOPlatformExpert.h>
 #include <IOKit/IODeviceTreeSupport.h>
 #include <IOKit/IOLib.h>
@@ -95,7 +95,7 @@ MapplePlatformExpert::start(IOService *provider)
 		gMapplePowerOff = 0;
 	}
 	IOLog("platform: mp_poweroff=%u%s\n", gMapplePowerOff, record == 0 ? " (safe boot)" : "");
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 	mapple_mem4g_report();
 #endif
 	return true;
@@ -147,4 +147,4 @@ MapplePlatformExpert::processTopLevel(IORegistryEntry *root)
  * "compatible" string and "model" (D22AP / iPhone10,3 in the ADT), which
  * is what the iPhone userland (MobileGestalt) expects.
  */
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */

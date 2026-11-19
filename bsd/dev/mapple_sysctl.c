@@ -14,7 +14,7 @@
  * kern.mapple_nextbootargs_orig: what that partition held the first time either sysctl was used (for "restore").
  * kern.mapple_linkstate (0182): USB state for the SpringBoard island: 0 no host, 1 standard, 2 Mapple link active.
  */
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_UFS_ROOT)
 #include <sys/param.h>
 #include <sys/systm.h>
 #include <sys/sysctl.h>
@@ -417,4 +417,4 @@ SYSCTL_PROC(_kern, OID_AUTO, mapple_nextbootargs_orig, CTLTYPE_STRING | CTLFLAG_
     0, 0, sysctl_mapple_nextbootargs_orig, "A", "boot-args of the next boot as first seen (KA2)");
 SYSCTL_PROC(_kern, OID_AUTO, viva_nextbootargs_orig, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED,
     0, 0, sysctl_mapple_nextbootargs_orig, "A", "old name of kern.mapple_nextbootargs_orig (goes at release 1)");
-#endif /* ARM64_BOARD_CONFIG_MT6781 */
+#endif /* MAPPLE_UFS_ROOT */

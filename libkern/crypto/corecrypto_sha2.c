@@ -34,7 +34,7 @@
 
 #if defined(CRYPTO_SHA2)
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 /*
  * MT6781 has no corecrypto kext, so g_crypto_funcs stays NULL. SHA-256 uses
  * XNU's built-in implementation directly, as the MT6781 PRNG does; this also
@@ -84,7 +84,7 @@ SHA256_Final(void *digest, SHA256_CTX *ctx)
 	ccdigest_final(di, ctx->ctx, digest);
 }
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include "bearssl/inc/bearssl_hash.h"
 
 _Static_assert(sizeof(br_sha384_context) <= sizeof(SHA512_CTX),
@@ -127,7 +127,7 @@ SHA512_Final(void *digest, SHA512_CTX *ctx)
 	br_sha512_out(BR_CTX(ctx), digest);
 }
 
-#else /* !ARM64_BOARD_CONFIG_MT6781 */
+#else /* !MAPPLE_PLATFORM */
 
 void
 SHA384_Init(SHA384_CTX *ctx)
@@ -194,7 +194,7 @@ SHA512_Final(void *digest, SHA512_CTX *ctx)
 	ccdigest_final(di, ctx->ctx, digest);
 }
 
-#endif /* !ARM64_BOARD_CONFIG_MT6781 */
+#endif /* !MAPPLE_PLATFORM */
 
 #else
 

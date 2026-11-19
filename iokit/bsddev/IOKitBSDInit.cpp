@@ -790,7 +790,7 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
 		}
 	}
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_UFS_ROOT)
 //
 //	root on a GPT partition of the internal UFS (bsd/dev/mapple_ufs.c)
 //

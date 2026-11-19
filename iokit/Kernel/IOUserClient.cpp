@@ -2696,7 +2696,7 @@ is_io_service_match_property_table_bin(
 }
 
 static 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 /*
  * IOKit trace: registry and matching calls made by the processes
  * named in boot-arg mp_iokit_log (comma separated, default "backboardd,SpringBoard";
@@ -2771,7 +2771,7 @@ internal_io_service_get_matching_services(
 	if ((dict = OSDynamicCast( OSDictionary, obj))) {
 		IOTaskRegistryCompatibilityMatching(current_task(), dict);
 		OSIterator *found = IOService::getMatchingServices( dict );
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 		char sname[32];
 		if (mapple_iolog(sname, sizeof(sname))) {
 			unsigned int count = 0;
@@ -2871,7 +2871,7 @@ internal_io_service_get_matching_service(
 		IOTaskRegistryCompatibilityMatching(current_task(), dict);
 		*service = IOService::copyMatchingService( dict );
 		kr = *service ? kIOReturnSuccess : kIOReturnNotFound;
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 		char sname[32];
 		if (mapple_iolog(sname, sizeof(sname))) {
 			mapple_iolog_dict(sname, "matching1", dict,
@@ -2981,7 +2981,7 @@ internal_io_service_add_notification(
 			continue;
 		}
 		IOTaskRegistryCompatibilityMatching(current_task(), dict);
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 		{
 			char sname[32];
 			if (mapple_iolog(sname, sizeof(sname))) {
@@ -3456,7 +3456,7 @@ is_io_registry_entry_from_path(
 	}
 
 	entry = IORegistryEntry::fromPath( path );
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 	{
 		char sname[32];
 		if (mapple_iolog(sname, sizeof(sname))) {
@@ -3727,7 +3727,7 @@ IOCopyPropertyCompatible(IORegistryEntry * regEntry, const char * name)
 	return obj;
 }
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 /* Mapple GPU (iokit/Kernel/arm/MappleGPU.cpp): logs userspace reads of the accelerator's properties. */
 extern void mapple_gpu_property_read(IORegistryEntry *entry, const char *key, bool found);
 #define MAPPLE_GPU_PROPERTY_READ(e, k, f) mapple_gpu_property_read((e), (k), (f))
@@ -4074,7 +4074,7 @@ is_io_registry_entry_get_property_bin_buf(
 	if (!sym) {
 		return kIOReturnNoMemory;
 	}
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 	IORegistryEntry * gpuEntry = entry;     /* the loop below walks entry down the plane */
 #endif
 
@@ -4290,7 +4290,7 @@ is_io_registry_entry_get_child_iterator(
 
 	*iterator = IOUserIterator::withIterator(entry->getChildIterator(
 		    IORegistryEntry::getPlane( plane )));
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 	{
 		char sname[32];
 		if (mapple_iolog(sname, sizeof(sname))) {
@@ -4513,7 +4513,7 @@ is_io_service_open_extended(
 #endif
 		res = service->newUserClient( owningTask, (void *) owningTask,
 		    connect_type, propertiesDict, &client );
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 		{
 			char sname[32];
 			if (mapple_iolog(sname, sizeof(sname))) {

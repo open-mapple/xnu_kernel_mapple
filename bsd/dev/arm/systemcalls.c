@@ -46,7 +46,7 @@ unix_syscall(struct arm_saved_state * regs, thread_t thread_act, struct proc * p
 
 static int      arm_get_syscall_args(uthread_t, struct arm_saved_state *, const struct sysent *);
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <sys/sysctl.h>
 /*
  * kern.mapple_trace_pid: every failing file system call of that process on the console (call, arguments, errno,
@@ -222,7 +222,7 @@ unix_syscall(
 	AUDIT_SYSCALL_ENTER(code, proc, uthread);
 	error = (*(callp->sy_call))(proc, &uthread->uu_arg[0], &(uthread->uu_rval[0]));
 	AUDIT_SYSCALL_EXIT(code, proc, uthread, error);
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 	if (error != 0 && error != ERESTART && error != EJUSTRETURN && mapple_trace_pid != 0 && pid == mapple_trace_pid) {
 		mapple_trace_failed_syscall(proc, code, &uthread->uu_arg[0], error);
 	}

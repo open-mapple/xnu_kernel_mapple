@@ -1,5 +1,5 @@
 /*
- * MT6781 internal UFS root device.
+ * UFS root device.
  *
  * The Qualcomm UFS host (UFSHCI 2.1) is left enabled with the link up by the
  * bootloader, which loaded our boot image from it. This driver reuses that
@@ -20,7 +20,7 @@
  * against the partition bounds again right before it is issued, so nothing
  * outside the named partition can be written.
  */
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_UFS_ROOT)
 #include <sys/param.h>
 #include <sys/systm.h>
 #include <sys/buf.h>
@@ -1290,4 +1290,4 @@ mapple_ufs_rootdev(dev_t *dev)
 	*dev = su.bdev;
 	return 0;
 }
-#endif /* ARM64_BOARD_CONFIG_MT6781 */
+#endif /* MAPPLE_UFS_ROOT */

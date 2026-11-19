@@ -698,7 +698,7 @@ bsd_init(void)
 	bsd_init_kprintf("calling vfsinit\n");
 	vfsinit();
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 	/* AMFI's MAC policy is built in on MT6781 (bsd/kern/amfi_stub.c). */
 	extern void amfi_stub_policy_register(void);
 	amfi_stub_policy_register();
@@ -954,7 +954,7 @@ bsd_init(void)
 		if (require_rootauth) {
 			/* enforce sealedness */
 			int autherr = VNOP_IOCTL(rootvnode, FSIOC_KERNEL_ROOTAUTH, NULL, 0, vfs_context_kernel());
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 			/*
 			 * MT6781 has no chain of trust to extend: the kernel itself is
 			 * booted unsigned and there is no Image4/AMFI, and its HFS root

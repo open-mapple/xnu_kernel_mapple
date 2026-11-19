@@ -19,7 +19,7 @@ include $(MakeInc_def)
 CFLAGS+= -include meta_features.h -DLIBKERN_KERNEL_PRIVATE -DOSALLOCDEBUG=1
 SFLAGS+= -include meta_features.h
 
-ifeq ($(CURRENT_MACHINE_CONFIG),MT6781)
+ifneq ($(filter $(CURRENT_MACHINE_CONFIG),$(MAPPLE_MACHINE_CONFIGS)),)
 BEARSSL_AES_ROOT = $(SRCROOT)/libkern/crypto/bearssl
 BEARSSL_AES_INC = -I$(BEARSSL_AES_ROOT)/inc -I$(BEARSSL_AES_ROOT)/src
 bearssl_aes.o_INCFLAGS = $(BEARSSL_AES_INC)

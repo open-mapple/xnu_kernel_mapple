@@ -4,7 +4,7 @@
  * No heap, SIMD or CPU crypto extension is needed. Contexts can be copied:
  * their only pointer is the immutable BearSSL class descriptor.
  */
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <libkern/libkern.h>
 #include <libkern/crypto/aes.h>
 #include <corecrypto/ccmode.h>
@@ -108,4 +108,4 @@ const struct ccmode_cbc bearssl_aes_cbc_decrypt = {
     .init = bearssl_aes_decrypt_init,
     .cbc = bearssl_aes_decrypt_cbc,
 };
-#endif /* ARM64_BOARD_CONFIG_MT6781 */
+#endif /* MAPPLE_PLATFORM */

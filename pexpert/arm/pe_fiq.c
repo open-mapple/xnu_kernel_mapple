@@ -17,7 +17,7 @@
 #define GICR_WAKE_TIMEOUT_NS (1000000000ULL) // timeout for redistributor wakeup (default 1s)
 MACHINE_TIMEOUT(gicr_wake_timeout_ns, "gicr-wake-timeout", GICR_WAKE_TIMEOUT_NS, MACHINE_TIMEOUT_UNIT_NSEC, NULL);
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 /* Phone default; QEMU virt wires the architected virtual timer to INTID 27. */
 SECURITY_READ_ONLY_LATE(uint32_t) mapple_vtimer_intid = MAPPLE_VTIMER_INTID;
 #endif
@@ -102,7 +102,7 @@ pe_init_fiq()
 			panic("%s: incorrect reg property size in GIC DT node; expecting 32 bytes but got %u bytes", __func__, prop_size);
 		}
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 		/* Read only on the boot CPU, before the GIC and RO-late lockdown. */
 		void const *timer_prop;
 		unsigned int timer_size;
@@ -164,7 +164,7 @@ pe_init_fiq()
 		}
 	}
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 	/*
 	 * Real hardware with two security states: Group 0 is TrustZone's and
 	 * non-secure writes to it are ignored. Everything we own is Group 1 NS
@@ -182,7 +182,7 @@ pe_init_fiq()
 
 	// Enable PPI 27
 	gicr_write32(GICR_ISENABLER0, (1 << 27));
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */
 
 	// Enable system register access
 	uint64_t icc_sre = __builtin_arm_rsr64("ICC_SRE_EL1");
@@ -190,12 +190,12 @@ pe_init_fiq()
 	__builtin_arm_wsr64("ICC_SRE_EL1", icc_sre);
 	__builtin_arm_isb(ISB_SY);
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 	__builtin_arm_wsr64("ICC_BPR1_EL1", 0);
 #else
 	// Set priority masks and binary point for group 0
 	__builtin_arm_wsr64("ICC_BPR0_EL1", 0);
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */
 	__builtin_arm_wsr64("ICC_PMR_EL1", 0xFF);
 
 	// Set EOI mode of this processor
@@ -203,7 +203,7 @@ pe_init_fiq()
 	icc_ctlr &= ~ICC_CTLR_EOIMODE;
 	__builtin_arm_wsr64("ICC_CTLR_EL1", icc_ctlr);
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 	// ABL leaves only ARE_NS set; Linux writes ARE_NS | EnableGrp1A | EnableGrp1
 	uint32_t gicd_ctlr = gicd_read32(GICD_CTLR);
 	gicd_ctlr |= GICD_CTLR_ARE_NS | GICD_CTLR_ENABLEGRP1A | GICD_CTLR_ENABLEGRP1;
@@ -220,7 +220,7 @@ pe_init_fiq()
 	gicd_write32(GICD_CTLR, gicd_ctlr);
 	__builtin_arm_wsr64("ICC_IGRPEN0_EL1", 1);
 	__builtin_arm_isb(ISB_SY);
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */
 }
 #else
 void

@@ -153,7 +153,7 @@ mmioctl(dev_t dev, u_long cmd, __unused caddr_t data,
 	return 0;
 }
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 /*
  * daemons started by launchd write stdout/stderr to /dev/null, and
  * pointing a launchd job at /dev/console stops it from launching at all
@@ -254,7 +254,7 @@ mmrw(dev_t dev, struct uio *uio, enum uio_rw rw)
 			if (rw == UIO_READ) {
 				return 0;
 			}
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 			{
 				char name[32];
 				if (mapple_null_tee(name, sizeof(name))) {

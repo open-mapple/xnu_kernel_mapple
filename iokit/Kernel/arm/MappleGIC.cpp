@@ -24,7 +24,7 @@
  */
 #include <pexpert/arm64/board_config.h>
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
 #include <IOKit/IOPlatformExpert.h>
@@ -338,4 +338,4 @@ MappleGIC::enableVector(IOInterruptVectorNumber vectorNumber, IOInterruptVector 
 {
 	wr32(GICD_ISENABLER(vectorNumber), 1u << (vectorNumber % 32));
 }
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */

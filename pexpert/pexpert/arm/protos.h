@@ -36,7 +36,7 @@ void uart_putc_options(char, bool);
 int uart_getc(void);
 
 void pe_init_fiq(void);
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 extern uint32_t mapple_vtimer_intid;
 #endif
 

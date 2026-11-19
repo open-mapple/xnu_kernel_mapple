@@ -1457,11 +1457,11 @@ host_set_multiuser_config_flags(host_priv_t host_priv, uint32_t multiuser_config
 	 * MT6781 builds as macOS but runs iOS: usermanagerd puts the foreground user here, and without it UserManagement
 	 * lists no personas, so fileproviderd keeps the persona-bound Local Storage disabled. mp_multiuser=0: refused.
 	 */
-#if !defined(XNU_TARGET_OS_OSX) || defined(ARM64_BOARD_CONFIG_MT6781)
+#if !defined(XNU_TARGET_OS_OSX) || defined(MAPPLE_PLATFORM)
 	if (host_priv == HOST_PRIV_NULL) {
 		return KERN_INVALID_ARGUMENT;
 	}
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 	int on = 1;
 	PE_parse_boot_argn("mp_multiuser", &on, sizeof(on));
 	if (!on) {

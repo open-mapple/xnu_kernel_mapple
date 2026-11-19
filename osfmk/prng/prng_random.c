@@ -279,7 +279,7 @@ early_random_init(void)
 	cc_clear(sizeof(nonce), &nonce);
 	cc_clear(sizeof(earlyseed), earlyseed);
 }
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 /*
  * The corecrypto kext normally installs the kernel PRNG. MT6781 has no such
  * kext: use the built-in HMAC-SHA256 DRBG, just as early_random does. A
@@ -411,7 +411,7 @@ mapple_prng_startup(void)
 	kprintf("PRNG: HMAC-SHA256 registered\n");
 }
 STARTUP(EARLY_BOOT, STARTUP_RANK_FIRST, mapple_prng_startup);
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */
 
 static void read_erandom(void * buf, size_t nbytes);
 
@@ -596,7 +596,7 @@ int
 write_random(void * buffer, u_int numbytes)
 {
 	uint8_t seed[SHA256_DIGEST_LENGTH];
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 	/* Hash without depending on the absent corecrypto kext's dispatch table. */
 	const struct ccdigest_info *di = &ccsha256_ltc_di;
 	ccdigest_di_decl(di, ctx);

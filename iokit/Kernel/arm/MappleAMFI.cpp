@@ -15,7 +15,7 @@
  */
 #include <pexpert/arm64/board_config.h>
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <IOKit/IOService.h>
 #include <IOKit/IOUserClient.h>
 #include <IOKit/IOKitKeys.h>
@@ -88,4 +88,4 @@ AppleMobileFileIntegrityUserClient::externalMethod(uint32_t selector, IOExternal
 	}
 	return ret;
 }
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */

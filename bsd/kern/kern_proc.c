@@ -6204,7 +6204,7 @@ out:
 	return error;
 }
 
-#if !XNU_TARGET_OS_OSX || defined(ARM64_BOARD_CONFIG_MT6781)
+#if !XNU_TARGET_OS_OSX || defined(MAPPLE_PLATFORM)
 /*
  * Freeze the specified process (provided in args->pid), or find and freeze a PID.
  * When a process is specified, this call is blocking, otherwise we wake up the

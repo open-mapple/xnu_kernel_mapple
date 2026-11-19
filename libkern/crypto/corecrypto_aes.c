@@ -32,7 +32,7 @@
 #include <corecrypto/ccaes.h>
 #include <kern/debug.h>
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 /* MT6781 has a built-in portable AES provider for the legacy CBC/ECB API. */
 extern const struct ccmode_cbc bearssl_aes_cbc_encrypt;
 extern const struct ccmode_cbc bearssl_aes_cbc_decrypt;

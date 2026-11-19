@@ -908,7 +908,7 @@ exception_triage(
 	return exception_triage_thread(exception, code, codeCnt, thread);
 }
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <vm/vm_shared_region.h>
 #include <arm/thread.h>
 
@@ -1128,7 +1128,7 @@ proc_sampler_task(const char *name, int pid, task_t task)
 	task_unlock(task);
 }
 
-#endif /* ARM64_BOARD_CONFIG_MT6781 */
+#endif /* MAPPLE_PLATFORM */
 
 kern_return_t
 bsd_exception(

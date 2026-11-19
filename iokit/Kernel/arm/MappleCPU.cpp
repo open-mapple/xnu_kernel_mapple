@@ -6,7 +6,7 @@
  */
 #include <pexpert/arm64/board_config.h>
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <IOKit/IOCPU.h>
 #include <IOKit/IOLib.h>
 #include <libkern/c++/OSData.h>
@@ -275,4 +275,4 @@ MappleCPU::getCPUName(void)
 {
 	return cpuName;
 }
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */

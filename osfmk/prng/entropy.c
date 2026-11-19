@@ -40,7 +40,7 @@
 #include <machine/machine_routines.h>
 #include <libkern/section_keywords.h>
 #include <sys/cdefs.h>
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <corecrypto/ccdigest.h>
 #include <corecrypto/ccsha2.h>
 #endif
@@ -477,7 +477,7 @@ entropy_health_test(uint32_t sample_count, entropy_sample_t *samples, __assert_o
 static void
 entropy_hash_init(void)
 {
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 	ccdigest_init(&ccsha256_ltc_di, entropy_data.sha256_ctx);
 #else
 	SHA256_Init(&entropy_data.sha256_ctx);
@@ -487,7 +487,7 @@ entropy_hash_init(void)
 static void
 entropy_hash_update(const void *data, size_t nbytes)
 {
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 	ccdigest_update(&ccsha256_ltc_di, entropy_data.sha256_ctx, nbytes, data);
 #else
 	SHA256_Update(&entropy_data.sha256_ctx, data, nbytes);
@@ -497,7 +497,7 @@ entropy_hash_update(const void *data, size_t nbytes)
 static void
 entropy_hash_final(void *out)
 {
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 	ccdigest_final(&ccsha256_ltc_di, entropy_data.sha256_ctx, out);
 	ccdigest_ctx_clear(CCSHA256_STATE_SIZE, CCSHA256_BLOCK_SIZE, entropy_data.sha256_ctx);
 #else

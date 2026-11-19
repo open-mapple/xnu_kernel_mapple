@@ -143,7 +143,7 @@ LEXT(reset_vector)
 	adrp	x19, EXT(ResetHandlerData)@page			// Get address of the reset handler data
 	add		x19, x19, EXT(ResetHandlerData)@pageoff
 	mrs		x15, MPIDR_EL1						// Load MPIDR to get CPU number
-#if HAS_CLUSTER || defined(MT6781)
+#if HAS_CLUSTER || defined(MAPPLE_PLATFORM)
 	and		x0, x15, #0xFFFF					// Full Aff1:Aff0 (core in Aff1)
 #else
 	and		x0, x15, #0xFF						// CPU number is in MPIDR Affinity Level 0
@@ -288,7 +288,7 @@ LEXT(LowExceptionVectorBase)
 LEXT(bootstrap_instructions)
 
 #endif /* defined(KERNEL_INTEGRITY_KTRR) || defined(KERNEL_INTEGRITY_CTRR) */
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 /* PSCI CPU_ON entry (physical): x0=context_id, no stack, MMU/caches off.
  * Keep this separate from __start (which requires x0=boot_args PA).
  * Firmware may return at EL1 or EL2; check before accessing EL1 state.
@@ -336,7 +336,7 @@ Lmapple_secondary_el1:
 	/* x0 is deliberately unused; reset_vector selects CPU data by MPIDR. */
 	msr		SPSel, #1
 	b		EXT(LowResetVectorBase)
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */
 
 	.align 2
 	.globl EXT(resume_idle_cpu)
@@ -522,7 +522,7 @@ LEXT(start_first_cpu)
 	mov		x20, x0
 	mov		x21, #0
 
-#if defined(MT6781) && defined(VIVA_EARLY_CONSOLE)
+#if defined(MAPPLE_EARLY_CONSOLE) && defined(VIVA_EARLY_CONSOLE)
 	/* Stage 0: white 64x32 band, no stack or page tables needed. */
 	MOV64	x0, (0x7bc10000 + 2368 * 4352)	/* viva LK framebuffer, pitch 1088 px */
 	mov		w1, #-1
@@ -687,7 +687,7 @@ Lkernelcache_base_found:
 	lsr		x5,  x24, #(ARM_TT_L2_SHIFT)
 	create_bootstrap_mapping x14, x15, x5, x3, x2, x9, x10, x11, x12, x13
 
-#if defined(MT6781) && defined(VIVA_EARLY_CONSOLE)
+#if defined(MAPPLE_EARLY_CONSOLE) && defined(VIVA_EARLY_CONSOLE)
 	/*
 	 * Splash framebuffer: one 32MB Device block in the EXISTING V=P
 	 * L2 table. Both framebuffer and RAM use L1 index 0; another call to
@@ -796,7 +796,7 @@ common_start:
 	ic		iallu
 #endif
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 	/* Complete local TLB/I-cache invalidation before enabling the MMU. */
 	dsb		sy
 	isb
@@ -840,11 +840,11 @@ common_start:
 	MSR_SCTLR_EL1_X0
 	isb		sy
 
-#if !VMAPPLE && !defined(MT6781)
+#if !VMAPPLE && !defined(MAPPLE_PLATFORM)
 	MOV64   x1, SCTLR_EL1_DEFAULT
 	cmp		x0, x1
 	bne		.
-#endif /* !VMAPPLE && !MT6781 */
+#endif /* !VMAPPLE && !MAPPLE_PLATFORM */
 
 #if (!CONFIG_KERNEL_INTEGRITY || (CONFIG_KERNEL_INTEGRITY && !defined(KERNEL_INTEGRITY_WT)))
 	/* Watchtower

@@ -2702,7 +2702,7 @@ pmap_virtual_region(
  * need to skip those pages.
  */
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_MEM_HOLES)
 extern pmap_paddr_t mapple_hole_skip(pmap_paddr_t pa);
 #endif
 
@@ -2772,7 +2772,7 @@ pmap_next_page_hi(
 	ppnum_t            * pnum,
 	__unused boolean_t might_free)
 {
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_MEM_HOLES)
 	/* pmap_steal_memory()'s pages skip the holes; pmap_next_page() does not, see pmap_startup() */
 	if (need_ram_ranges_init) {
 		initialize_ram_ranges();

@@ -10,7 +10,7 @@
 
 #include <pexpert/arm64/board_config.h>
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/IOBufferMemoryDescriptor.h>
 #include <libkern/c++/OSObject.h>
@@ -163,5 +163,5 @@ int mapple_surface_pitch_mode(int set);
 /* Send right for the surface in task (IOSurfaceLookupFromMachPort). */
 mach_port_name_t mapple_surface_port_in_task(MappleSurface *surface, task_t task);
 
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */
 #endif /* _MAPPLE_SURFACE_H */

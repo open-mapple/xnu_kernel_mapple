@@ -21,7 +21,7 @@
  */
 #include <pexpert/arm64/board_config.h>
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <IOKit/IOService.h>
 #include <IOKit/IOUserClient.h>
 #include <IOKit/IOKitKeys.h>
@@ -649,4 +649,4 @@ AppleKeyStoreUserClient::externalMethod(uint32_t selector, IOExternalMethodArgum
 	    arg0, in_scalars, in_struct, out_scalars, out_struct, ret);
 	return ret;
 }
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */

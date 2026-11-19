@@ -5260,7 +5260,7 @@ choose_next_pset(
  *	The thread must be locked.  The pset must be locked,
  *	and the resulting pset is locked on return.
  */
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_FAST_CPUS)
 /*
  * Open Mapple: one homogeneous pset holds 6 Cortex-A55s and 2 Cortex-A76s. Once the A76s run fast (osfmk/arm64/
  * mt6781_cpufreq.c sets this map), threads at or above user-initiated priority take an idle A76 first and
@@ -5350,7 +5350,7 @@ choose_processor(
 				 * the "least cost idle" processor above.
 				 */
 				if ((thread->sched_pri < BASEPRI_RTQUEUES) || processor_is_fast_track_candidate_for_realtime_thread(pset, processor)) {
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_FAST_CPUS)
 					if (thread->sched_pri < BASEPRI_RTQUEUES && sched_mapple_fast_cpus != 0 &&
 					    ((sched_mapple_fast_cpus >> processor->cpu_id) & 1) != (thread->sched_pri >= BASEPRI_USER_INITIATED)) {
 						processor_t vp = mapple_pick_idle(pset, thread, pset->cpu_state_map[PROCESSOR_IDLE] &
@@ -5528,7 +5528,7 @@ no_available_cpus:
 		/* there shouldn't be a pending AST if the processor is idle */
 		assert((idle_primary_map & pset->pending_AST_URGENT_cpu_mask) == 0);
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_FAST_CPUS)
 		processor_t vp = mapple_pick_idle(pset, thread, idle_primary_map);
 		if (vp != PROCESSOR_NULL) {
 			return vp;

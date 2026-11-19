@@ -912,7 +912,7 @@ cpu_start(int cpu)
 
 		flush_dcache((vm_offset_t)&CpuDataEntries[cpu], sizeof(cpu_data_entry_t), FALSE);
 		flush_dcache((vm_offset_t)cpu_data_ptr, sizeof(cpu_data_t), FALSE);
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 		/* The reset stub loads these through physical addresses with caches off.
 		 * Use VA range cleans to PoC, including on coherent-I/O builds. */
 		extern uint8_t bootstrap_pagetables[BOOTSTRAP_TABLE_SIZE];
@@ -962,7 +962,7 @@ cpu_start(int cpu)
 }
 
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 /* Bring-up observer: the self-SGI clears SIGPdisabled after IRQs unmask. */
 boolean_t mapple_cpu_signal_is_enabled(unsigned int cpu);
 boolean_t

@@ -1510,7 +1510,7 @@ SECURITY_READ_ONLY_LATE(static unsigned int) ptov_index = 0;
 #define ROUND_L1(addr) (((addr) + ARM_TT_L1_OFFMASK) & ~(ARM_TT_L1_OFFMASK))
 #define ROUND_TWIG(addr) (((addr) + ARM_TT_TWIG_OFFMASK) & ~(ARM_TT_TWIG_OFFMASK))
 
-#if defined(MT6781)
+#if defined(MAPPLE_MEM_HOLES)
 /*
  * mp_mem4g (1 unless mp_mem4g=0): the shim gives the VM DRAM from 0x40000000 and leaves in the boot_args page the ranges it must not use:
  * LK's reservations (TEE, ATF, SSPM, SCP, the modem, LK's framebuffer), our payload and LK's tree, where Android puts
@@ -1672,7 +1672,7 @@ arm_vm_physmap_slide(ptov_table_entry *temp_ptov_table, vm_map_address_t orig_va
 	assert((temp_ptov_table[ptov_index].va & ARM_PGMASK) == 0);
 	temp_ptov_table[ptov_index].len = round_page(len);
 	pa_offset = temp_ptov_table[ptov_index].va - orig_va;
-#if defined(MT6781)
+#if defined(MAPPLE_MEM_HOLES)
 	mapple_physmap_map(temp_ptov_table[ptov_index].va, temp_ptov_table[ptov_index].pa, temp_ptov_table[ptov_index].len,
 	    pa_offset, pte_prot_APX, granule);
 #else
@@ -1996,7 +1996,7 @@ init_ptpages(tt_entry_t *tt, vm_map_address_t start, vm_map_address_t end, bool 
 #define ARM64_PHYSMAP_ALIGNMENT_PADDING (PTOV_TABLE_SIZE * ARM_TT_TWIG_SIZE)
 #endif
 
-#if defined(MT6781) && defined(VIVA_EARLY_CONSOLE)
+#if defined(MAPPLE_EARLY_CONSOLE) && defined(VIVA_EARLY_CONSOLE)
 /*
  * The reserved low-globals/kernel region is excluded from VM allocation.
  * Use the otherwise empty 32MB block above low globals and below gVirtBase
@@ -2064,7 +2064,7 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
 	} else {
 		max_mem_actual = mem_actual;
 	}
-#if defined(MT6781)
+#if defined(MAPPLE_MEM_HOLES)
 	mapple_mem4g_init(args);
 	mem_actual -= mapple_hole_bytes;
 	max_mem_actual -= mapple_hole_bytes;
@@ -2359,7 +2359,7 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
 
 	arm_set_user_tbi();
 
-#if defined(MT6781) && defined(VIVA_EARLY_CONSOLE)
+#if defined(MAPPLE_EARLY_CONSOLE) && defined(VIVA_EARLY_CONSOLE)
 	/* phystokv() must still refer to the bootstrap aperture here. */
 	early_console_map_final();
 #endif
@@ -2368,7 +2368,7 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
 
 	ml_enable_monitor();
 
-#if defined(MT6781) && defined(VIVA_EARLY_CONSOLE)
+#if defined(MAPPLE_EARLY_CONSOLE) && defined(VIVA_EARLY_CONSOLE)
 	/* The final TTBR1 is live; leave the outgoing VA=PA framebuffer alias. */
 	early_console_relocate(EARLY_CONSOLE_FB_VA + (EARLY_CONSOLE_FB_PHYS - EARLY_CONSOLE_FB_BLOCK));
 #endif
@@ -2431,7 +2431,7 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
 
 	sane_size = mem_size - (avail_start - gPhysBase);
 	max_mem = mem_size;
-#if defined(MT6781)
+#if defined(MAPPLE_MEM_HOLES)
 	sane_size -= mapple_hole_bytes;
 	max_mem -= mapple_hole_bytes;
 #endif
@@ -2604,7 +2604,7 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
 #if XNU_MONITOR
 	pmap_static_allocations_done();
 #endif
-#if defined(MT6781)
+#if defined(MAPPLE_MEM_HOLES)
 	if (mapple_hole_bytes_in(args->topOfKernelData, avail_start) != 0) {
 		panic("mp_mem4g: the boot allocations 0x%llx-0x%llx ran into a hole", args->topOfKernelData, avail_start);
 	}

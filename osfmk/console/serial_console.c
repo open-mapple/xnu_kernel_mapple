@@ -275,7 +275,7 @@ _cnputc(char c, bool poll)
  *             waiting for an interrupt when the hardware device isn't ready
  * @param size The number of characters to print to the console.
  */
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_UFS_ROOT)
 extern void mapple_log_append(const char *c, int size);  /* bsd/dev/mapple_ufs.c */
 /*
  * Set by AppleCLCD (boot-arg mp_fb_noconsole=1) once the GUI presents:
@@ -288,7 +288,7 @@ int mapple_console_muted;
 static inline void
 _cnputs(char *c, int size, bool poll)
 {
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_UFS_ROOT)
 	mapple_log_append(c, size);
 	if (mapple_console_muted && !panic_active()) {
 		return;

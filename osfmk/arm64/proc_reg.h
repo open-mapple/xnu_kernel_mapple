@@ -214,7 +214,7 @@
 /* D-Cache, 128KB for AppleH16 PCore, 8-way. 64KB for ECore, 8-way. */
 #define MMU_CLINE   6                      /* cache line size is 1<<MMU_CLINE (64) */
 
-#elif defined (MT6781) /* Qualcomm Kryo 470: Cortex-A76 + Cortex-A55 */
+#elif defined(MAPPLE_PLATFORM) /* Qualcomm Kryo 470: Cortex-A76 + Cortex-A55 */
 
 /* I-Cache. */
 #define MMU_I_CLINE 6

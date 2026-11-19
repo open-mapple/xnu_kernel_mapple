@@ -197,7 +197,7 @@ static TUNABLE(bool, bootarg_execfailurereports, "execfailurecrashes", false);
 static TUNABLE(bool, bootarg_arm64e_preview_abi, "-arm64e_preview_abi", false);
 #endif /* __has_feature(ptrauth_calls) */
 
-#if (DEBUG || DEVELOPMENT) && !defined(ARM64_BOARD_CONFIG_MT6781)
+#if (DEBUG || DEVELOPMENT) && !defined(MAPPLE_PLATFORM)
 static TUNABLE(bool, unentitled_ios_sim_launch, "unentitled_ios_sim_launch", false);
 #endif /* DEBUG || DEVELOPMENT */
 #endif /* XNU_TARGET_OS_OSX */
@@ -3260,14 +3260,14 @@ spawn_coalitions_release_all(coalition_t coal[COALITION_NUM_TYPES])
 }
 #endif
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 extern uint32_t mapple_inject;                  /* bsd/kern/amfi_stub.c */
 extern uint32_t mapple_fpd;                     /* bsd/kern/amfi_stub.c */
 extern const char mapple_fpd_path[];
 #endif
 
 #if CONFIG_PERSONAS
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 /*
  * Nothing creates personas here. Sileo becomes root by spawning apt, mv and the rest into persona 99 with OVERRIDE
  * and uid 0 (RootWrapper.swift, APTWrapper.swift). With the jailbreak on (mp_inject=1), such a spawn from a caller
@@ -3301,7 +3301,7 @@ spawn_validate_persona(struct _posix_spawn_persona_info *px_persona)
 
 	persona = persona_lookup(px_persona->pspi_id);
 	if (!persona) {
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 		if (mapple_persona_missing_ok(px_persona)) {
 			return 0;
 		}
@@ -3351,7 +3351,7 @@ kauth_cred_model_setpersona(
 	return updated;
 }
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 static int
 mapple_persona_cred_adopt(proc_t p, struct _posix_spawn_persona_info *px_persona)
 {
@@ -3380,7 +3380,7 @@ spawn_persona_adopt(proc_t p, struct _posix_spawn_persona_info *px_persona)
 	 */
 	persona = persona_lookup(px_persona->pspi_id);
 	if (!persona) {
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 		if (mapple_persona_missing_ok(px_persona)) {
 			return mapple_persona_cred_adopt(p, px_persona);
 		}
@@ -5940,7 +5940,7 @@ bad:
  * Note:	The argument and environment vectors are user space pointers
  *		to arrays of user space pointers.
  */
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 #define MAPPLE_INJECT_ENV       "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/tweakloader.dylib"
 #define MAPPLE_FPD_ENV          "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/fpdvolume.dylib"
 #endif
@@ -5954,7 +5954,7 @@ exec_extract_strings(struct image_params *imgp)
 	int new_ptr_size = (imgp->ip_flags & IMGPF_IS_64BIT_ADDR) ? 8 : 4;
 	user_addr_t     argv = imgp->ip_user_argv;
 	user_addr_t     envv = imgp->ip_user_envv;
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 	const char *mapple_exec = imgp->ip_strings + strlen(EXECUTABLE_KEY);
 	const char *mapple_env = NULL;
 #endif
@@ -6122,7 +6122,7 @@ exec_extract_strings(struct image_params *imgp)
 		imgp->ip_envc++;
 	}
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 	/* mp_inject=1, the Mapple app's jailbreak switch: the tweak loader for programs inside an .app (SpringBoard, the
 	 * apps), never daemons, after the caller's own variables; dyld takes it only where amfi_stub.c's policy allows.
 	 * The Files volume library, on unless mp_fpd=0: into fileproviderd alone, the one library the release puts into a
@@ -7813,7 +7813,7 @@ process_signature(proc_t p, struct image_params *imgp)
 		struct _posix_spawnattr *psa = (struct _posix_spawnattr *) imgp->ip_px_sa;
 		if (psa == NULL || psa->psa_platform == 0) {
 			boolean_t no_sandbox_entitled = FALSE;
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 			/* MT6781 runs iOS's user space on this macOS-platform kernel: every iOS binary, RELEASE kernels too. */
 			no_sandbox_entitled = TRUE;
 #elif DEBUG || DEVELOPMENT
@@ -7835,7 +7835,7 @@ process_signature(proc_t p, struct image_params *imgp)
 				error = EACCES;
 				goto done;
 			}
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 			/* MT6781 runs every iOS binary this way: one short line per exec. */
 			printf("exec %s\n", p->p_name);
 #else

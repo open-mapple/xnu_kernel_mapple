@@ -757,7 +757,7 @@ falsematch:
 }
 
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 /*
  * hard links made by Linux tools lack kHFSHasLinkChainBit and every
  * lookup of them repairs (in memory) and reports it again; the console

@@ -54,7 +54,7 @@ sync_tlb_flush(void)
 #if HAS_FEAT_XS
 	asm volatile ("dsb ishnxs":::"memory");
 #else
-#if defined(MT6781)
+#if defined(MAPPLE_REPEAT_TLBI)
 	/*
 	 * Cortex-A76 erratum 1286807 (r0p0-r3p0) and Cortex-A55 erratum 2441007:
 	 * a broadcast TLBI completed by a DSB may leave stale entries. Like Linux's

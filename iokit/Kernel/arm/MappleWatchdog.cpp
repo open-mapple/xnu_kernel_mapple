@@ -16,7 +16,7 @@
  */
 #include <pexpert/arm64/board_config.h>
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <IOKit/IOService.h>
 #include <IOKit/IOUserClient.h>
 #include <IOKit/IOKitKeys.h>
@@ -104,4 +104,4 @@ IOWatchdogUserClient::externalMethod(uint32_t selector, IOExternalMethodArgument
 	}
 	return kIOReturnSuccess;
 }
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */

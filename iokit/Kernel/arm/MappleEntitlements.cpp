@@ -10,7 +10,7 @@
  */
 #include <pexpert/arm64/board_config.h>
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <IOKit/IOLib.h>
 #include <libkern/c++/OSArray.h>
 #include <libkern/c++/OSBoolean.h>
@@ -181,4 +181,4 @@ mapple_entitlements_copy_object(const void *obj, const char *name)
 	return v;
 }
 }
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */

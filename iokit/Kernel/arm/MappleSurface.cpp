@@ -45,7 +45,7 @@
 #include "MappleSurface.h"
 #include "MappleSurfaceAddress.h"
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <IOKit/IOService.h>
 #include <IOKit/IOUserClient.h>
 #include <IOKit/IOKitKeys.h>
@@ -1676,4 +1676,4 @@ mapple_surface_list(__unused struct sysctl_oid *oidp, __unused void *arg1, __unu
 SYSCTL_PROC(_kern, OID_AUTO, mapple_surf_list, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
     0, 0, mapple_surface_list, "A", "every live IOSurface: size, format, users, maker, GPU jobs; totals");
 #endif /* DEVELOPMENT || DEBUG */
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */

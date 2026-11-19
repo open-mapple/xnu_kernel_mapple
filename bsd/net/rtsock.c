@@ -543,7 +543,7 @@ route_output(struct mbuf *m, struct socket *so)
 		SIN6(info.rti_info[RTAX_DST])->sin6_addr.s6_addr16[1] = 0;
 	}
 
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 	/* which process changes IPv4 routes (network bring-up). */
 	if ((RTM->rtm_type == RTM_ADD || RTM->rtm_type == RTM_DELETE || RTM->rtm_type == RTM_CHANGE) &&
 	    info.rti_info[RTAX_DST] != NULL && info.rti_info[RTAX_DST]->sa_family == AF_INET) {

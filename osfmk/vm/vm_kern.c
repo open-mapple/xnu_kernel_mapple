@@ -2769,7 +2769,7 @@ kmem_sizeclass_init(void)
 	}
 }
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 /*
  * No corecrypto kext is loaded on MT6781 yet. The kmem RNG contract permits
  * a non-cryptographic generator and requires lock-free generation. Keep
@@ -2805,7 +2805,7 @@ mapple_kmem_uniform(struct mapple_kmem_rng *rng, uint64_t bound)
 	} while (value < threshold);
 	return value % bound;
 }
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */
 
 /*
  * This is done during EARLY_BOOT as it needs the corecrypto module to be
@@ -2815,7 +2815,7 @@ __startup_func
 static void
 kmem_crypto_init(void)
 {
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 	vm_size_t ctx_size = sizeof(struct mapple_kmem_rng);
 #else
 	vm_size_t ctx_size = crypto_random_kmem_ctx_size();
@@ -2826,7 +2826,7 @@ kmem_crypto_init(void)
 
 		ks->ks_rng_ctx = zalloc_percpu_permanent(ctx_size, ZALIGN_PTR);
 		zpercpu_foreach(ctx, ks->ks_rng_ctx) {
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 			((struct mapple_kmem_rng *)ctx)->state = early_random();
 #else
 			crypto_random_kmem_init(ctx);
@@ -3095,7 +3095,7 @@ kmem_get_next_slot(
 		 */
 		slot_idx = kmem_get_random16((uint16_t)num_slots - 1);
 	} else {
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 		slot_idx = mapple_kmem_uniform(zpercpu_get(sizeclass.ks_rng_ctx), num_slots);
 #else
 		crypto_random_uniform(zpercpu_get(sizeclass.ks_rng_ctx), num_slots,

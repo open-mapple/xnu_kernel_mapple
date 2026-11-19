@@ -2353,7 +2353,7 @@ sleh_irq(arm_saved_state_t *state)
 #endif
 
 
-#if defined(MT6781)
+#if defined(MAPPLE_PLATFORM)
 	/*
 	 * Open Mapple: TrustZone owns GIC Group 0, so the timer and IPIs that other
 	 * ARM64 targets take as FIQs arrive here as Group 1 IRQs.
@@ -2400,7 +2400,7 @@ sleh_irq(arm_saved_state_t *state)
 	    cdp->interrupt_nub,
 	    cdp->interrupt_source);
 #endif
-#endif /* MT6781 */
+#endif /* MAPPLE_PLATFORM */
 
 	entropy_collect();
 

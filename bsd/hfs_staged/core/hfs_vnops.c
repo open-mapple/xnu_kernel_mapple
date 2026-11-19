@@ -4538,7 +4538,7 @@ hfs_vnop_renamex(struct vnop_renamex_args *ap)
 	
 	/* Check the flags first, so we can avoid grabbing locks if necessary */
 	if (ap->a_flags) {
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 		/*
 		 * RENAME_SWAP (LocalStorage, Foundation's replaceItemAtURL) as three renames: the target to a name of its own,
 		 * the source to the target's name, the target to the source's name. Not atomic, but the VFS's rename lock keeps

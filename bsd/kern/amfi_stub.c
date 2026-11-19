@@ -22,7 +22,7 @@
  * Interfaces no kernel path uses on MT6781 (they serve other Apple kexts)
  * panic with a clear message instead of being NULL.
  */
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 #include <kern/debug.h>
 #include <kern/startup.h>
 #include <libkern/amfi/amfi.h>
@@ -603,4 +603,4 @@ amfi_stub_policy_register(void)
 	printf("Sandbox: permissive policy %s (%d)\n",
 	    error ? "NOT registered" : "registered", error);
 }
-#endif /* ARM64_BOARD_CONFIG_MT6781 */
+#endif /* MAPPLE_PLATFORM */

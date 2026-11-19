@@ -32,9 +32,15 @@
  * Version 2.0.
  */
 
+#if __has_include("KernelConfigTables.board.h")
+#include "KernelConfigTables.board.h"
+#else
+#define MAPPLE_BOARD_KERNEL_CONFIG_TABLES ""
+#endif
+
 const char * gIOKernelConfigTables =
     "("
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
     "   {"
     "     'IOClass'         = MapplePlatformExpert;"
     "     'IOProviderClass' = IOPlatformExpertDevice;"
@@ -103,6 +109,7 @@ const char * gIOKernelConfigTables =
     "     'HIDDefaultBehavior' = '';"
     "   },"
 #endif
+    MAPPLE_BOARD_KERNEL_CONFIG_TABLES
     "   {"
     "     'IOClass'         = IOPanicPlatform;"
     "     'IOProviderClass' = IOPlatformExpertDevice;"

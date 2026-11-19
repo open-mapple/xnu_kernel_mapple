@@ -20,7 +20,8 @@ PRIVATE_KERNELFILES = \
 	H14.h \
 	H15.h \
 	H16.h \
-	VMAPPLE.h
+	VMAPPLE.h \
+	board_config_mapple.h $(MAPPLE_BOARD_HEADERS)
 
 
 # Headers installed into System.framework/PrivateHeaders (userspace internal SDK only).

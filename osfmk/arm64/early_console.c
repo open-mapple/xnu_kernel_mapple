@@ -7,7 +7,7 @@
  */
 #include <arm64/early_console.h>
 
-#if defined(MT6781) && defined(VIVA_EARLY_CONSOLE)
+#if defined(MAPPLE_EARLY_CONSOLE) && defined(VIVA_EARLY_CONSOLE)
 #include <stdint.h>
 #include <kern/misc_protos.h>
 
@@ -140,4 +140,4 @@ early_console_disable(void)
 	early_disabled = 1;
 	__asm__ volatile("dsb sy" ::: "memory");
 }
-#endif /* MT6781 */
+#endif /* MAPPLE_EARLY_CONSOLE */

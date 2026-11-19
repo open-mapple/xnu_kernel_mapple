@@ -1249,7 +1249,7 @@ vfs_mountroot(void)
 
 		mp = vfs_rootmountalloc_internal(vfsp, "root_device");
 		mp->mnt_devvp = rootvp;
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 		/*
 		 * MT6781 has no data volume: /private/var lives on the root, so
 		 * boot-arg mp_rootrw=1 mounts it read-write from the start.

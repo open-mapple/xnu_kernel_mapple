@@ -4525,7 +4525,7 @@ vn_rename(struct vnode *fdvp, struct vnode **fvpp, struct componentname *fcnp, s
 					_err = VNOP_RENAME(fdvp, *fvpp, fcnp, tdvp, *tvpp, tcnp, ctx);
 				}
 			}
-#if defined(ARM64_BOARD_CONFIG_MT6781)
+#if defined(MAPPLE_PLATFORM)
 			/*
 			 * HFS has no RENAME_SWAP, which Foundation's atomic
 			 * writes use (usermanagerd: "Failed to atomically swap writing
