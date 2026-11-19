@@ -541,6 +541,10 @@ void
 console_write(char *str, int size)
 {
 	if (disableConsoleOutput) {
+#if defined(MAPPLE_UFS_ROOT)
+		/* the graphics console took the screen: the persistent and link logs still get the text */
+		mapple_log_append(str, size);
+#endif
 		return;
 	}
 
