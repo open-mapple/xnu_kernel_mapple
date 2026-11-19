@@ -1620,7 +1620,7 @@ mapple_physmap_map(vm_offset_t va, pmap_paddr_t pa, vm_size_t len, pmap_paddr_t 
 		pmap_paddr_t hb = i < mapple_hole_count ? MIN(mapple_holes[i][0], end) : end;
 		pmap_paddr_t he = i < mapple_hole_count ? mapple_holes[i][1] : end;
 		if (hb > cur) {
-			arm_vm_page_granular_prot(va + (cur - pa), hb - cur, pa_offset, 1, pte_prot_APX, 1, granule);
+			arm_vm_page_granular_prot(va + (cur - pa), hb - cur, pa_offset, 1, pte_prot_APX, 1, granule, ARM64_PAGE_UNGUARDED);
 		}
 		cur = MAX(cur, he);
 	}
