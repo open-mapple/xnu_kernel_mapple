@@ -90,6 +90,7 @@
 #include <kern/sfi.h>
 #endif
 #include <kern/startup.h>
+#include <arm64/early_console.h>
 #include <kern/task.h>
 #include <kern/thread.h>
 #include <kern/timer.h>
@@ -704,6 +705,7 @@ kernel_bootstrap_thread(void)
 	vm_kernel_addrhash_salt_ext = early_random();
 
 #ifdef  IOKIT
+	early_console_mark(21, "PE_init_iokit");
 	kernel_bootstrap_log("PE_init_iokit");
 	PE_init_iokit();
 #endif
@@ -720,18 +722,22 @@ kernel_bootstrap_thread(void)
 	// Reset interrupts masked timeout before we enable interrupts
 	ml_spin_debug_clear_self();
 #endif
+	early_console_mark(22, "early boot done; spllo");
 	(void) spllo();         /* Allow interruptions */
+	early_console_mark(23, "interrupts on");
 
 	/*
 	 * This will start displaying progress to the user, start as early as possible
 	 */
 	initialize_screen(NULL, kPEAcquireScreen);
+	early_console_mark(24, "screen acquired");
 
 	/*
 	 *	Initialize the shared region module.
 	 */
 	vm_commpage_init();
 	vm_commpage_text_init();
+	early_console_mark(25, "commpage done");
 
 #if CONFIG_MACF
 	kernel_bootstrap_log("mac_policy_initmach");
@@ -763,6 +769,7 @@ kernel_bootstrap_thread(void)
 	csm_initialize_provisioning_profiles();
 #endif
 
+	early_console_mark(26, "trust caches");
 	kernel_bootstrap_log("trust_cache_init");
 
 	/* Initialize the runtime for the trust cache interface */

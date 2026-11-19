@@ -89,11 +89,11 @@ early_console_string(const char *s)
 void
 early_console_mark(unsigned int stage, const char *label)
 {
-	if (early_disabled || stage > 20) {
+	if (early_disabled || stage > 30) {
 		return;
 	}
 	uint32_t color = 0xff00ff00u | ((stage & 7u) * 32u << 16);
-	for (unsigned int y = EARLY_HEIGHT - 32; y < EARLY_HEIGHT; y++) {
+	for (unsigned int y = EARLY_HEIGHT - 32; y < EARLY_HEIGHT && (stage + 1) * 48 <= EARLY_WIDTH; y++) {
 		for (unsigned int x = stage * 48; x < (stage + 1) * 48; x++) {
 			EARLY_FB[y * EARLY_STRIDE + x] = color;
 		}
