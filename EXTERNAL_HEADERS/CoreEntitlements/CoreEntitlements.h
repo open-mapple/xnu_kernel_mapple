@@ -87,6 +87,13 @@ OS_CLOSED_ENUM(CEType, uint32_t,
  */
 #define CE_RT_ABORT(...) do { rt->abort(rt, "[%s]: %s\n", __FUNCTION__, __VA_ARGS__); } while(0)
 
+#ifndef kCSWebBrowserNetworkEntitlement
+#define kCSWebBrowserNetworkEntitlement (("com.apple.developer.web-browser-engine.networking"))
+#define kCSWebBrowserWebContentEntitlement (("com.apple.developer.web-browser-engine.webcontent"))
+#define kCSWebBrowserGPUEntitlement (("com.apple.developer.web-browser-engine.rendering"))
+#define kCSWebBrowserHostEntitlement (("com.apple.developer.web-browser-engine.host"))
+#endif
+
 #ifdef __cplusplus
 }
 #endif
