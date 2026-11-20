@@ -111,6 +111,8 @@ void mapple_surface_device_wrote(MappleSurface *surface);
 /* new seed (contents changed outside a lock); cpu_wrote = CPU-dirty + new seed (the kernel wrote it, MTKScaler) */
 void mapple_surface_seed_bump(MappleSurface *surface);
 void mapple_surface_cpu_wrote(MappleSurface *surface);
+/* Mapple GPU: an unfinished GPU job holds the surface in use (IOSurfaceIsInUse); delta +1 or -1 */
+void mapple_surface_gpu_use(MappleSurface *surface, int delta);
 
 /*
  * Mapple GPU (MappleGPU.cpp), any thread but the GPU's work loop: no GPU job using the surface is pending (true when

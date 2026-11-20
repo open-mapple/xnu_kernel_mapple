@@ -567,6 +567,12 @@ mapple_surface_use(MappleSurface *s, uint32_t category, int delta)
 	OSAddAtomic(delta, c);
 }
 
+void
+mapple_surface_gpu_use(MappleSurface *s, int delta)
+{
+	mapple_surface_use(s, 0, delta);
+}
+
 OSDefineMetaClassAndStructors(MappleSurfaceRef, OSObject);
 
 void
