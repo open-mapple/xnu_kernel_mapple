@@ -19,6 +19,7 @@ iokit/Kernel/arm/MappleAMFI.cpp                                   optional iokit
 iokit/Kernel/arm/MappleSurface.cpp                                optional iokitcpp
 iokit/Kernel/arm/MappleGIC.cpp                                    optional iokitcpp
 iokit/Kernel/arm/hid/MappleHID.cpp                                optional iokitcpp
+iokit/Kernel/arm/hid/MappleSPU.cpp                                optional iokitcpp
 iokit/Kernel/arm/hid/IOHIDEvent.cpp                              optional iokitcpp
 iokit/Kernel/arm/hid/IOHIDEventServiceQueue.cpp                  optional iokitcpp
 iokit/Kernel/arm/hid/IOHIDEventServiceUserClient.cpp             optional iokitcpp
