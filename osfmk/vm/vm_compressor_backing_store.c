@@ -423,7 +423,7 @@ void
 vm_compressor_swap_init_swap_file_limit(void)
 {
 	vm_num_swap_files_config = VM_MAX_SWAP_FILE_NUM;
-#if CONFIG_JETSAM
+#if CONFIG_JETSAM && !XNU_TARGET_OS_OSX
 	if (memorystatus_swap_all_apps) {
 		if (vm_swap_volume_capacity == 0) {
 			/*
@@ -444,7 +444,7 @@ vm_compressor_swap_init_swap_file_limit(void)
 			vm_num_swap_files_config = MIN(vm_num_swap_files_config, VM_MAX_SWAP_FILE_SWAP_ENABLED_NUM);
 		}
 	}
-#endif /* CONFIG_JETSAM */
+#endif /* CONFIG_JETSAM && !XNU_TARGET_OS_OSX */
 #if DEVELOPMENT || DEBUG
 	typeof(vm_num_swap_files_config) parsed_vm_max_num_swap_files = 0;
 	if (PE_parse_boot_argn("vm_max_num_swap_files", &parsed_vm_max_num_swap_files, sizeof(parsed_vm_max_num_swap_files))) {
