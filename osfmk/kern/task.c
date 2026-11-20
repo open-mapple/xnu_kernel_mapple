@@ -10491,3 +10491,24 @@ mapple_task_graphics_footprint(task_t task, int64_t bytes)
 		ledger_debit(task->ledger, task_ledgers.phys_footprint, -bytes);
 	}
 }
+
+/* Open Mapple: a task's phys_footprint, graphics_footprint and iokit_mapped balances in bytes, for the GPU's report. */
+void
+mapple_task_footprints(task_t task, int64_t *phys, int64_t *graphics, int64_t *iokit)
+{
+	ledger_amount_t v;
+
+	*phys = *graphics = *iokit = 0;
+	if (task == TASK_NULL || task->ledger == LEDGER_NULL) {
+		return;
+	}
+	if (ledger_get_balance(task->ledger, task_ledgers.phys_footprint, &v) == KERN_SUCCESS) {
+		*phys = v;
+	}
+	if (ledger_get_balance(task->ledger, task_ledgers.graphics_footprint, &v) == KERN_SUCCESS) {
+		*graphics = v;
+	}
+	if (ledger_get_balance(task->ledger, task_ledgers.iokit_mapped, &v) == KERN_SUCCESS) {
+		*iokit = v;
+	}
+}
