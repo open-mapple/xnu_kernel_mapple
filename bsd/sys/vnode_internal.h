@@ -586,6 +586,10 @@ errno_t vnode_flags(vnode_t, uint32_t *, vfs_context_t);
 errno_t vnode_size(vnode_t, off_t *, vfs_context_t);
 errno_t vnode_setsize(vnode_t, off_t, int ioflag, vfs_context_t);
 int     vnode_setattr_fallback(vnode_t vp, struct vnode_attr *vap, vfs_context_t ctx);
+#if CONFIG_PROTECT
+int     mapple_dataprotect_get(vnode_t vp, uint32_t *pclass, vfs_context_t ctx);
+int     mapple_dataprotect_set(vnode_t vp, uint32_t pclass, vfs_context_t ctx);
+#endif
 int     vnode_isspec(vnode_t vp);
 
 

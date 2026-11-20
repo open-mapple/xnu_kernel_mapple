@@ -104,6 +104,8 @@
 #include <sys/user.h>
 #include <sys/lockf.h>
 #include <sys/xattr.h>
+#include <sys/content_protection.h>
+#include <pexpert/pexpert.h>
 #include <sys/kdebug.h>
 
 #include <kern/assert.h>
@@ -2744,6 +2746,76 @@ vnode_attr_handle_uid_and_gid(struct vnode_attr *vap, mount_t mp, vfs_context_t 
  *		kauth_cred_guid2gid:	???
  *		vfs_update_vfsstat:	???
  */
+#if CONFIG_PROTECT
+/*
+ * Boot-arg mp_dataprotect=1: on a volume without content protection (MNT_CPROTECT clear), a file's data protection
+ * class is kept in an extended attribute, so it reads back as it was set (class D when never set). Nothing is
+ * encrypted: iOS services that set a class and check it (PosterBoard's store) then find what they asked for.
+ */
+#define MAPPLE_DATAPROTECT_XATTR "com.apple.mapple.dataprotect"
+
+static bool
+mapple_dataprotect_on(vnode_t vp)
+{
+	static int on = -1;
+
+	if (on < 0) {
+		int v = 0;
+		PE_parse_boot_argn("mp_dataprotect", &v, sizeof(v));
+		on = v != 0;
+	}
+	return on && vp->v_mount != NULL && !(vp->v_mount->mnt_flag & MNT_CPROTECT) && XATTR_VNODE_SUPPORTED(vp);
+}
+
+int
+mapple_dataprotect_get(vnode_t vp, uint32_t *class, vfs_context_t ctx)
+{
+	uint32_t v = PROTECTION_CLASS_D;
+	size_t size = sizeof(v);
+	uio_t uio;
+	int error;
+
+	if (!mapple_dataprotect_on(vp)) {
+		return ENOTSUP;
+	}
+	if ((uio = uio_create(1, 0, UIO_SYSSPACE, UIO_READ)) == NULL) {
+		return ENOMEM;
+	}
+	uio_addiov(uio, CAST_USER_ADDR_T(&v), sizeof(v));
+	error = vn_getxattr(vp, MAPPLE_DATAPROTECT_XATTR, uio, &size, XATTR_NOSECURITY, ctx);
+	uio_free(uio);
+	if (error == ENOATTR || (error == 0 && size != sizeof(v))) {
+		v = PROTECTION_CLASS_D;
+		error = 0;
+	}
+	if (error == 0) {
+		*class = v;
+	}
+	return error;
+}
+
+int
+mapple_dataprotect_set(vnode_t vp, uint32_t class, vfs_context_t ctx)
+{
+	uio_t uio;
+	int error;
+
+	if (!mapple_dataprotect_on(vp)) {
+		return ENOTSUP;
+	}
+	if (class > PROTECTION_CLASS_CX) {
+		return EINVAL;
+	}
+	if ((uio = uio_create(1, 0, UIO_SYSSPACE, UIO_WRITE)) == NULL) {
+		return ENOMEM;
+	}
+	uio_addiov(uio, CAST_USER_ADDR_T(&class), sizeof(class));
+	error = vn_setxattr(vp, MAPPLE_DATAPROTECT_XATTR, uio, XATTR_NOSECURITY, ctx);
+	uio_free(uio);
+	return error;
+}
+#endif /* CONFIG_PROTECT */
+
 int
 vnode_getattr(vnode_t vp, struct vnode_attr *vap, vfs_context_t ctx)
 {
@@ -2785,6 +2857,12 @@ vnode_getattr(vnode_t vp, struct vnode_attr *vap, vfs_context_t ctx)
 		KAUTH_DEBUG("ERROR - returning %d", error);
 		goto out;
 	}
+#if CONFIG_PROTECT
+	if (VATTR_NOT_RETURNED(vap, va_dataprotect_class) &&
+	    mapple_dataprotect_get(vp, &vap->va_dataprotect_class, ctx) == 0) {
+		VATTR_SET_SUPPORTED(vap, va_dataprotect_class);
+	}
+#endif
 
 	/*
 	 * If extended security data was requested but not returned, try the fallback
@@ -3160,6 +3238,18 @@ vnode_setattr_fallback(vnode_t vp, struct vnode_attr *vap, vfs_context_t ctx)
 	int     error;
 
 	error = 0;
+
+#if CONFIG_PROTECT
+	if (VATTR_NOT_RETURNED(vap, va_dataprotect_class)) {
+		error = mapple_dataprotect_set(vp, vap->va_dataprotect_class, ctx);
+		if (error == 0) {
+			VATTR_SET_SUPPORTED(vap, va_dataprotect_class);
+		} else if (error != ENOTSUP) {
+			goto out;
+		}
+		error = 0;
+	}
+#endif
 
 	/*
 	 * Extended security fallback via extended attributes.

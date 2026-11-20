@@ -4351,7 +4351,11 @@ dropboth:
 			if (VATTR_IS_SUPPORTED(&va, va_dataprotect_class)) {
 				*retval = va.va_dataprotect_class;
 			} else {
-				error = ENOTSUP;
+				uint32_t class;
+				error = mapple_dataprotect_get(vp, &class, &context);
+				if (error == 0) {
+					*retval = class;
+				}
 			}
 		}
 
@@ -4390,6 +4394,12 @@ dropboth:
 		VATTR_SET(&va, va_dataprotect_class, tmp);
 
 		error = VNOP_SETATTR(vp, &va, ctx);
+		if (error == 0 && !VATTR_IS_SUPPORTED(&va, va_dataprotect_class)) {
+			int e = mapple_dataprotect_set(vp, tmp, ctx);
+			if (e != ENOTSUP) {
+				error = e;
+			}
+		}
 
 		vnode_put(vp);
 		break;
