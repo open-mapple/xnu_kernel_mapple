@@ -1893,6 +1893,17 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
 		corpse_source = vm_map_is_corpse_source(get_task_map(task));
 	}
 
+#if defined(MAPPLE_PLATFORM)
+	/* the exit beside mp_exec_log's exec line: a daemon launchd keeps restarting shows how it ended */
+	uint32_t exit_log = 0;
+	if (PE_parse_boot_argn("mp_exec_log", &exit_log, sizeof(exit_log)) && exit_log != 0) {
+		printf("exit %s[%d] status %d sig %d reason ns %u code 0x%llx\n", p->p_comm, proc_getpid(p),
+		    WIFEXITED(rv) ? WEXITSTATUS(rv) : -1, WIFSIGNALED(rv) ? WTERMSIG(rv) : 0,
+		    PROC_HAS_EXITREASON(p) ? p->p_exit_reason->osr_namespace : 0,
+		    PROC_HAS_EXITREASON(p) ? p->p_exit_reason->osr_code : 0);
+	}
+#endif
+
 	/*
 	 * Generate a corefile/crashlog if:
 	 *      The process doesn't have an exit reason that indicates no crash report should be created
