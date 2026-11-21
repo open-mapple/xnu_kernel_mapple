@@ -407,6 +407,44 @@ mapple_sandbox_container_expected(user_addr_t arg)
 	return error;
 }
 
+/* op 2's argument (libsystem_sandbox sandbox_check): where the answer goes, pid, operation (NULL: "is it sandboxed?") */
+struct mapple_sandbox_check_args {
+	uint64_t result, pid, operation;
+};
+
+/*
+ * Every check is allowed, but "is it sandboxed?" is answered yes for a process with an embedded profile, which Apple's
+ * Sandbox would have applied: BlastDoor's services abort otherwise ("BlastDoor cannot run unsandboxed."). Boot-arg
+ * mp_sbx_embedded=0 answers no, as before.
+ */
+static TUNABLE(uint32_t, mapple_sbx_embedded, "mp_sbx_embedded", 1);
+
+static int
+mapple_sandbox_check(struct proc *p, user_addr_t arg)
+{
+	struct mapple_sandbox_check_args a;
+	uint64_t yes = 1;
+	int err = copyin(arg, &a, sizeof(a));
+	if (err || a.operation != 0 || a.result == 0 || !mapple_sbx_embedded) {
+		return err;
+	}
+	int pid = (int)a.pid;
+	proc_t t = pid == 0 || pid == proc_pid(p) ? p : proc_find(pid);
+	if (t == NULL) {
+		return 0;
+	}
+	void *profile = mapple_entitlements_copy_object(mapple_proc_entitlements(t),
+	    "com.apple.private.sandbox.profile:embedded");
+	if (t != p) {
+		proc_rele(t);
+	}
+	if (profile == NULL) {
+		return 0;
+	}
+	osobject_release(profile);
+	return copyout(&yes, (user_addr_t)a.result, sizeof(yes));
+}
+
 static int
 mapple_sandbox_syscall(struct proc *p, int call, user_addr_t arg)
 {
@@ -426,6 +464,8 @@ mapple_sandbox_syscall(struct proc *p, int call, user_addr_t arg)
 		printf("Sandbox: %s op %d (0x%x)\n", name, call, call);
 	}
 	switch (call) {
+	case 2:         /* check */
+		return mapple_sandbox_check(p, arg);
 	case 4:         /* container path (audit token / pid) */
 		return container ? mapple_sandbox_container_path(p, arg) : ENOENT;
 	case 5:         /* extension issue */
