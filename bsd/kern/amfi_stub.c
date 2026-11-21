@@ -550,11 +550,25 @@ static const struct mac_policy_ops amfi_stub_mac_ops = {
  * -> mac_priv_grant); on iOS Sandbox/AMFI grant them. Without a grant UIKit
  * apps die in CoreAnimation setup: work_interval_create(CA_CLIENT) needs
  * PRIV_WORK_INTERVAL ("Failed to create work interval", SpringBoard).
- * Grant that one, and a Skywalk user pipe to bluetoothd when it is entitled to
- * register one (its A2DP audio pipe; mp_sbx_upipe=0: refused). Log the first
- * denial of each other privilege per process.
+ * Grant that one, every privilege to the kernel's own threads, and the
+ * privileges below to a process holding the entitlement Apple's Sandbox
+ * grants each for (mp_sbx_upipe=0: no user pipes, bluetoothd's A2DP audio
+ * pipe among them). Log the first denial of each other privilege per process.
  */
 static TUNABLE(uint32_t, mapple_sbx_upipe, "mp_sbx_upipe", 1);
+
+static const struct {
+	int         priv;
+	const char *entitlement;
+} mapple_priv_entitled[] = {
+	{ PRIV_GLOBAL_PROC_INFO, "com.apple.private.kernel.global-proc-info" },
+	{ PRIV_DARKBOOT, "com.apple.private.kernel.darkboot" },
+	{ PRIV_NET_PRIVILEGED_SOCKET_DELEGATE, "com.apple.private.network.socket-delegate" },
+	{ PRIV_NET_PRIVILEGED_NETWORK_STATISTICS, "com.apple.private.network.statistics" },
+	{ PRIV_NET_PRIVILEGED_NECP_POLICIES, "com.apple.private.necp.policies" },
+	{ PRIV_SKYWALK_REGISTER_USER_PIPE, "com.apple.private.skywalk.register-user-pipe" },
+	{ PRIV_SKYWALK_REGISTER_KERNEL_PIPE, "com.apple.private.skywalk.register-kernel-pipe" },
+};
 
 #define MAPPLE_PRIV_LOG_MAX      64
 static struct {
@@ -569,16 +583,24 @@ mapple_sandbox_priv_grant(kauth_cred_t cred __unused, int priv)
 	if (priv == PRIV_WORK_INTERVAL) {
 		return 0;
 	}
-	char name[20];
-	proc_selfname(name, sizeof(name));
-	if (priv == PRIV_SKYWALK_REGISTER_USER_PIPE && mapple_sbx_upipe && strcmp(name, "bluetoothd") == 0 &&
-	    mapple_entitlements_bool(mapple_proc_entitlements(current_proc()), "com.apple.private.skywalk.register-user-pipe")) {
-		static int granted;
-		if (!granted++) {
-			printf("Sandbox: %s privilege %d granted\n", name, priv);
-		}
+	if (proc_pid(current_proc()) == 0) {
 		return 0;
 	}
+	for (size_t i = 0; i < sizeof(mapple_priv_entitled) / sizeof(mapple_priv_entitled[0]); i++) {
+		if (mapple_priv_entitled[i].priv == priv && (priv != PRIV_SKYWALK_REGISTER_USER_PIPE || mapple_sbx_upipe) &&
+		    mapple_entitlements_bool(mapple_proc_entitlements(current_proc()), mapple_priv_entitled[i].entitlement)) {
+			static bool said[sizeof(mapple_priv_entitled) / sizeof(mapple_priv_entitled[0])];
+			if (!said[i]) {
+				char who[20];
+				said[i] = true;
+				proc_selfname(who, sizeof(who));
+				printf("Sandbox: %s privilege %d granted (first)\n", who, priv);
+			}
+			return 0;
+		}
+	}
+	char name[20];
+	proc_selfname(name, sizeof(name));
 	for (int i = 0; i < mapple_priv_logged_count; i++) {
 		if (mapple_priv_logged[i].priv == priv &&
 		    strncmp(mapple_priv_logged[i].name, name, sizeof(name)) == 0) {
