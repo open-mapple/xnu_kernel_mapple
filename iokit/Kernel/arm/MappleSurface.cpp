@@ -1334,7 +1334,10 @@ IOSurfaceRootUserClient::values(uint32_t selector, IOExternalMethodArguments *ar
 		OSDictionary *merge = arr && arr->getCount() == 1 ? OSDynamicCast(OSDictionary, arr->getObject(0)) : NULL;
 		OSString *key = arr && arr->getCount() == 2 ? OSDynamicCast(OSString, arr->getObject(1)) : NULL;
 		if (merge == NULL && key == NULL) {
-			IOLog("SURF: SetValue on %u: unexpected payload (%u bytes)\n", id, len);
+			static volatile SInt32 said;
+			if (OSIncrementAtomic(&said) < 8) {
+				IOLog("SURF: SetValue on %u: unexpected payload (%u bytes)\n", id, len);
+			}
 			ret = kIOReturnBadArgument;
 		} else {
 			IOLockLock(mapple_surface_lock);

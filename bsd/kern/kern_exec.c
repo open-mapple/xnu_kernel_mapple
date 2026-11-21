@@ -7836,8 +7836,11 @@ process_signature(proc_t p, struct image_params *imgp)
 				goto done;
 			}
 #if defined(MAPPLE_PLATFORM)
-			/* MT6781 runs every iOS binary this way: one short line per exec. */
-			printf("exec %s\n", p->p_name);
+			/* MT6781 runs every iOS binary this way: one short line per exec with mp_exec_log=1. */
+			uint32_t exec_log = 0;
+			if (PE_parse_boot_argn("mp_exec_log", &exec_log, sizeof(exec_log)) && exec_log != 0) {
+				printf("exec %s\n", p->p_name);
+			}
 #else
 			printf("Allowing spawn of iOS binary %s since it has "
 			    "com.apple.private.security.no-sandbox entitlement or unentitled_ios_sim_launch "

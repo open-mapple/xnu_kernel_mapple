@@ -2699,8 +2699,8 @@ static
 #if defined(MAPPLE_PLATFORM)
 /*
  * IOKit trace: registry and matching calls made by the processes
- * named in boot-arg mp_iokit_log (comma separated, default "backboardd,SpringBoard";
- * "-" turns it off) are printed as "IOK name: ...", at most 400 lines per
+ * named in boot-arg mp_iokit_log (comma separated, e.g. "backboardd,SpringBoard";
+ * default "-": off) are printed as "IOK name: ...", at most 400 lines per
  * boot, to find out what a daemon looks for before it gives up.
  */
 static char mapple_iolog_names[128];
@@ -2712,7 +2712,7 @@ mapple_iolog(char *name, size_t len)
 {
 	if (!mapple_iolog_parsed) {
 		if (!PE_parse_boot_argn_alias("mp_iokit_log", "sweetiolog", mapple_iolog_names, sizeof(mapple_iolog_names))) {
-			strlcpy(mapple_iolog_names, "backboardd,SpringBoard", sizeof(mapple_iolog_names));
+			strlcpy(mapple_iolog_names, "-", sizeof(mapple_iolog_names));
 		}
 		mapple_iolog_parsed = 1;
 	}

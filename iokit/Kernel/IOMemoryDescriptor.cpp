@@ -4838,6 +4838,10 @@ IOGeneralMemoryDescriptor::memoryReferenceCreateOptions(IOOptionBits options, IO
 #if DEVELOPMENT || DEBUG
 		if ((kIODirectionOut == (kIODirectionOutIn & _flags))
 		    && (!reserved || (reserved->creator != mapping->fAddressTask))) {
+#if defined(MAPPLE_PLATFORM)
+			static volatile SInt32 said;    /* the GPU driver's maps would print it a thousand times a boot */
+			if (OSIncrementAtomic(&said) < 4)
+#endif
 			OSReportWithBacktrace("warning: creating writable mapping from IOMemoryDescriptor(kIODirectionOut) - use kIOMapReadOnly or change direction");
 		}
 #endif

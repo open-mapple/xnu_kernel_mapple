@@ -674,10 +674,13 @@ AppleKeyStoreUserClient::externalMethod(uint32_t selector, IOExternalMethodArgum
 		gAKSService->messageClients(MAPPLE_AKS_MSG_STATUS);
 	}
 
-	char name[32];
-	proc_selfname(name, sizeof(name));
-	IOLog("AKS: %s sel %u arg0 %llu in %u/%u out %u/%u -> 0x%x\n", name, selector,
-	    arg0, in_scalars, in_struct, out_scalars, out_struct, ret);
+	uint32_t log = 0;
+	if (PE_parse_boot_argn("mp_aks_log", &log, sizeof(log)) && log != 0) {     /* every call, for debugging */
+		char name[32];
+		proc_selfname(name, sizeof(name));
+		IOLog("AKS: %s sel %u arg0 %llu in %u/%u out %u/%u -> 0x%x\n", name, selector,
+		    arg0, in_scalars, in_struct, out_scalars, out_struct, ret);
+	}
 	return ret;
 }
 #endif /* MAPPLE_PLATFORM */

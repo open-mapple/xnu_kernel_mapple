@@ -527,7 +527,8 @@ MappleHIDTouch::touch(int finger, bool down, int x, int y)
 	collection->setIntegerValue(kIOHIDEventFieldDigitizerButtonMask, any ? 1 : 0);
 	IOLockUnlock(fLock);
 
-	if (was != down) {
+	uint32_t touch_log = 0;
+	if (was != down && PE_parse_boot_argn("mp_touch_log", &touch_log, sizeof(touch_log)) && touch_log != 0) {
 		IOLog("HID: touch %d %s at %d,%d%s\n", finger, down ? "down" : "up", x, y,
 		    fEdge[finger] ? " edge" : "");
 	}
