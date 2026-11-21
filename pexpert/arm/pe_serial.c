@@ -788,9 +788,17 @@ fbcon_newline(void)
 	fbcon_clear_row((fbcon_row + 1) % fbcon_rows);
 }
 
+extern int mapple_console_muted;         /* osfmk/console/serial_console.c: set once the GUI presents */
+
 static void
 fbcon_init(void)
 {
+	uint32_t quiet = 0;
+
+	/* mp_quietboot=1: nothing drawn from the first line, as a release boot (the log and the USB link still get it) */
+	if (PE_parse_boot_argn("mp_quietboot", &quiet, sizeof(quiet)) && quiet != 0) {
+		mapple_console_muted = 1;
+	}
 	fbcon_cols = fbcon_width / (8 * FBCON_SCALE);
 	fbcon_rows = fbcon_height / (16 * FBCON_SCALE);
 	fbcon_col = fbcon_row = 0;
@@ -805,7 +813,6 @@ fbcon_transmit_ready(void)
 	return 1;
 }
 
-extern int mapple_console_muted;         /* osfmk/console/serial_console.c: set once the GUI presents */
 /*
  * Set by AppleCLCD when the display may scan out something other than this framebuffer (its second buffer, an
  * IOSurface): points the display back here, called once when a panic starts drawing.
