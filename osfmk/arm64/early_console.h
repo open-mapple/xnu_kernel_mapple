@@ -42,6 +42,7 @@ void early_console_putc(char c);
 void early_console_panic(const char *fmt, va_list *args);
 void early_console_relocate(uint64_t base);
 void early_console_disable(void);
+void early_console_quiet(const char *cmdline);
 #else
 static inline void early_console_mark(unsigned int stage, const char *label)
 {
@@ -49,6 +50,10 @@ static inline void early_console_mark(unsigned int stage, const char *label)
 	(void)label;
 }
 static inline void early_console_disable(void) {}
+static inline void early_console_quiet(const char *cmdline)
+{
+	(void)cmdline;
+}
 #endif
 #endif /* __ASSEMBLER__ */
 

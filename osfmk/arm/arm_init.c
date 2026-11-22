@@ -361,6 +361,7 @@ arm_init(
 	DTEntry chosen = NULL;
 	unsigned int dt_entry_size = 0;
 
+	early_console_quiet(args->CommandLine);
 	early_console_mark(1, "arm_init entered (MMU on)");
 
 	arm_setup_pre_sign();

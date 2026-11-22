@@ -26,7 +26,7 @@ extern unsigned char iso_font[256 * 16];
 
 /* Initialized data must remain writable until disable, including panics. */
 static unsigned int early_row, early_col;
-static unsigned int early_started, early_disabled, early_panicking;
+static unsigned int early_started, early_disabled, early_panicking, early_quiet;
 
 static void
 early_console_clear_row(void)
@@ -89,7 +89,7 @@ early_console_string(const char *s)
 void
 early_console_mark(unsigned int stage, const char *label)
 {
-	if (early_disabled || stage > 30) {
+	if (early_disabled || early_quiet || stage > 30) {
 		return;
 	}
 	uint32_t color = 0xff00ff00u | ((stage & 7u) * 32u << 16);
@@ -107,6 +107,37 @@ early_console_mark(unsigned int stage, const char *label)
 	early_console_string(": ");
 	early_console_string(label);
 	early_console_putc('\n');
+}
+
+/*
+ * mp_quietboot=1 on the kernel's line (the shim adds it unless mp_bootlog=1): no marks over the loader's picture,
+ * and start.s's stage-0 band painted black again. A panic still prints.
+ */
+void
+early_console_quiet(const char *cmdline)
+{
+	static const char key[] = "mp_quietboot=1";
+	for (const char *p = cmdline; *p != '\0'; p++) {
+		unsigned int i = 0;
+		if (p != cmdline && p[-1] != ' ') {
+			continue;
+		}
+		while (key[i] != '\0' && p[i] == key[i]) {
+			i++;
+		}
+		if (key[i] == '\0' && (p[i] == ' ' || p[i] == '\0')) {
+			early_quiet = 1;
+			for (unsigned int y = 0; y < 32; y++) {
+				volatile uint32_t *line = (volatile uint32_t *)(uintptr_t)(EARLY_CONSOLE_STAGE0 +
+				    y * EARLY_CONSOLE_FB_ROWBYTES);
+				for (unsigned int x = 0; x < 64; x++) {
+					line[x] = 0xff000000u;
+				}
+			}
+			__asm__ volatile("dsb sy" ::: "memory");
+			return;
+		}
+	}
 }
 
 void
