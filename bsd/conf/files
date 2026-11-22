@@ -106,6 +106,7 @@ bsd/dev/random/randomdev.c		standard
 
 bsd/dev/memdev.c			standard
 bsd/dev/mapple_ufs.c			standard
+bsd/dev/mapple_sysctl.c			standard
 bsd/dev/proc_sampler.c			standard
 bsd/dev/mapple_audio.c			standard
 bsd/dev/speaker_guard.c			standard
