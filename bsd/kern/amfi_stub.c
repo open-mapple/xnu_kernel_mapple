@@ -518,9 +518,15 @@ mapple_in_app(proc_t p)
 TUNABLE(uint32_t, mapple_fpd, "mp_fpd", 1);
 const char mapple_fpd_path[] = "/System/Library/Frameworks/FileProvider.framework/Support/fileproviderd";
 
-#if !(DEVELOPMENT || DEBUG)
+/*
+ * The camera's library, only with mp_capd=1: cameracaptured alone gets the same answer, so dyld takes the library
+ * kern_exec.c puts into it (our capture device in its capture stack).
+ */
+TUNABLE(uint32_t, mapple_capd, "mp_capd", 0);
+const char mapple_capd_path[] = "/usr/libexec/cameracaptured";
+
 static bool
-mapple_is_fpd(proc_t p)
+mapple_runs(proc_t p, const char *exec)
 {
 	char path[MAXPATHLEN];
 	int len = sizeof(path);
@@ -530,11 +536,18 @@ mapple_is_fpd(proc_t p)
 	if (vp == NULLVP) {
 		return false;
 	}
-	is = vn_getpath(vp, path, &len) == 0 && strncmp(path, mapple_fpd_path, sizeof(path)) == 0;
+	is = vn_getpath(vp, path, &len) == 0 && strncmp(path, exec, sizeof(path)) == 0;
 	vnode_put(vp);
 	return is;
 }
-#endif
+
+/* cameracaptured with mp_capd=1: its library sets the torch too (mtk_torch.c) */
+bool mapple_capd_proc(proc_t p);
+bool
+mapple_capd_proc(proc_t p)
+{
+	return mapple_capd && mapple_runs(p, mapple_capd_path);
+}
 #define AMFI_SYSCALL_CHECK_DYLD_POLICY_SELF     90
 #define AMFI_DYLD_OUTPUT_ALLOW_AT_PATH                  (1ULL << 0)
 #define AMFI_DYLD_OUTPUT_ALLOW_PATH_VARS                (1ULL << 1)
@@ -558,7 +571,8 @@ amfi_stub_syscall(struct proc *p, int call, user_addr_t arg)
 	    AMFI_DYLD_OUTPUT_ALLOW_FAILED_LIBRARY_INSERTION | AMFI_DYLD_OUTPUT_ALLOW_LIBRARY_INTERPOSING |
 	    AMFI_DYLD_OUTPUT_ALLOW_EMBEDDED_VARS;
 #else
-	if (!mapple_inject && !(mapple_fpd && mapple_is_fpd(p))) {
+	if (!mapple_inject && !(mapple_fpd && mapple_runs(p, mapple_fpd_path)) &&
+	    !(mapple_capd && mapple_runs(p, mapple_capd_path))) {
 		return ENOPOLICY;
 	}
 	uint64_t allow = AMFI_DYLD_OUTPUT_ALLOW_PATH_VARS | AMFI_DYLD_OUTPUT_ALLOW_LIBRARY_INTERPOSING |
