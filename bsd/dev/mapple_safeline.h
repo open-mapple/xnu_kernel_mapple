@@ -1,7 +1,7 @@
 /*
  * A safe boot's command line is the payload's after mtkloader's safe_boot_args: " mp_bootrec=0 mp_mem4g=0" added, the
  * single digit of mp_gpu=2 made 1 and those of mp_wifi_steps and mp_bt_steps made 0, in place (the thermal and DVFS
- * arguments come after it). mapple_safeline_payload() undoes that: of the at most 200 lines it could have been, the
+ * arguments come after it). A loader that puts its own arguments first moves the pair to the front of the line. mapple_safeline_payload() undoes that: of the at most 200 lines it could have been, the
  * payload's is the one whose FNV-1a 64 is base, the boot-args record's base_hash. With no match the record belongs
  * to another payload. tools/mapple_safeline_test.c checks it on the host.
  */
@@ -12,7 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MAPPLE_SAFELINE_MAX     608
+#define MAPPLE_SAFELINE_MAX     1024
 #define MAPPLE_SAFELINE_ADDED   " mp_bootrec=0 mp_mem4g=0"
 
 static inline uint64_t
@@ -62,6 +62,13 @@ mapple_safeline_payload(const char *running, uint64_t base, char *out, size_t le
 		n++;
 	}
 	line[n] = 0;
+	size_t f = 0;
+	while (f < alen - 1 && line[f] == a[f + 1]) {
+		f++;
+	}
+	if (f == alen - 1 && line[f] == ' ') {
+		added = line;
+	}
 	for (char *p = line; *p && !added; p++) {
 		size_t i = 0;
 		while (i < alen && p[i] == a[i]) {

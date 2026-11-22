@@ -453,7 +453,8 @@ mapple_ufs_read_root(uint64_t off, void *buf, uint32_t len, uint64_t *sizep)
  * and the payload keeps the line safe boot falls back to. Errors: ENOENT (partition, header, magic), EIO.
  */
 #define PAYLOAD_CMDLINE         0x48
-#define PAYLOAD_CMDLINE_LEN     608
+#define PAYLOAD_CMDLINE_LEN     608     /* MAPPLEPL version 1; version 2 (xnu-11215's boot_args) has 1024 */
+#define PAYLOAD_CMDLINE_LEN_2   1024
 
 int mapple_ufs_bootargs(const char *part, char *cmdline, size_t len);
 
@@ -487,7 +488,7 @@ mapple_ufs_bootargs(const char *part, char *cmdline, size_t len)
 	memcpy(&page, b + 36, 4);
 	memcpy(&version, b + 40, 4);
 	if (memcmp(b, "ANDROID!", 8) != 0 || version != 2 || (page != 2048 && page != 4096) ||
-	    rsize < PAYLOAD_CMDLINE + PAYLOAD_CMDLINE_LEN) {
+	    rsize < PAYLOAD_CMDLINE + PAYLOAD_CMDLINE_LEN_2) {
 		printf("UFS: %s: not a v2 boot image with a payload (version %u, page %u, ramdisk %u)\n", part, version,
 		    page, rsize);
 		error = ENOENT;
@@ -496,7 +497,7 @@ mapple_ufs_bootargs(const char *part, char *cmdline, size_t len)
 	uint64_t roff = (uint64_t)page * (1 + (ksize + page - 1) / page);
 	uint64_t at = roff + PAYLOAD_CMDLINE, lba = first + at / UFS_BLOCK;
 	uint32_t in = (uint32_t)(at % UFS_BLOCK);
-	if (in + PAYLOAD_CMDLINE_LEN > UFS_BLOCK || roff / UFS_BLOCK != at / UFS_BLOCK ||
+	if (in + PAYLOAD_CMDLINE_LEN_2 > UFS_BLOCK || roff / UFS_BLOCK != at / UFS_BLOCK ||
 	    lba - first >= nblocks) {
 		printf("UFS: %s: payload at 0x%llx spans blocks\n", part, roff);
 		error = ENOENT;
@@ -509,12 +510,12 @@ mapple_ufs_bootargs(const char *part, char *cmdline, size_t len)
 	uint32_t pver;
 	uint32_t pin = (uint32_t)(roff % UFS_BLOCK);
 	memcpy(&pver, b + pin + 8, 4);
-	if (memcmp(b + pin, "MAPPLEPL", 8) != 0 || pver != 1) {
-		printf("UFS: %s: no MAPPLEPL v1 payload in the ramdisk\n", part);
+	if (memcmp(b + pin, "MAPPLEPL", 8) != 0 || (pver != 1 && pver != 2)) {
+		printf("UFS: %s: no MAPPLEPL v1/v2 payload in the ramdisk\n", part);
 		error = ENOENT;
 		goto out;
 	}
-	size_t n = MIN(len - 1, (size_t)PAYLOAD_CMDLINE_LEN);
+	size_t n = MIN(len - 1, (size_t)(pver == 1 ? PAYLOAD_CMDLINE_LEN : PAYLOAD_CMDLINE_LEN_2));
 	memcpy(cmdline, b + in, n);
 	cmdline[n] = 0;
 	cmdline[strnlen(cmdline, n)] = 0;
@@ -531,7 +532,8 @@ out:
  * so they stay inside the root partition; the block is read back and compared.
  */
 #define BOOTREC_TAIL_BLOCKS    256u
-#define BOOTREC_LINE           608
+#define BOOTREC_LINE           1024    /* version 2, written here; version 1 (xnu-8796) has 608, read as well */
+#define BOOTREC_LINE_1         608
 #define BOOTREC_SAFE           0x2u    /* the next boot is a safe boot: set from Mapple (kern.mapple_bootrec), acted on by
 					* mtkloader, cleared here once the GUI is up */
 
@@ -545,7 +547,16 @@ struct bootrec_rec {
 	uint8_t reserved[24];
 	char cmdline[BOOTREC_LINE];
 };
-_Static_assert(sizeof(struct bootrec_rec) == 672, "MAPPLEBR layout (shim/bootrec.h)");
+_Static_assert(sizeof(struct bootrec_rec) == 1088, "MAPPLEBR layout (shim/bootrec.h)");
+
+static unsigned
+bootrec_line_max(const struct bootrec_rec *rec)
+{
+	if (memcmp(rec->magic, "MAPPLEBR", 8) != 0) {
+		return 0;
+	}
+	return rec->version == 1 ? BOOTREC_LINE_1 : rec->version == 2 ? BOOTREC_LINE : 0;
+}
 
 uint64_t mapple_bootrec_hash(const char *s);
 int mapple_ufs_bootfile(bool write, uint64_t base, char *cmdline, size_t len);
@@ -670,8 +681,9 @@ mapple_ufs_bootfile(bool write, uint64_t base, char *cmdline, size_t len)
 	struct bootrec_rec rec;
 	memcpy(&rec, b, sizeof(rec));
 	if (!write) {
-		bool ok = memcmp(rec.magic, "MAPPLEBR", 8) == 0 && rec.version == 1 && (rec.flags & 1) && (base == 0 || rec.base_hash == base) &&
-		    strnlen(rec.cmdline, BOOTREC_LINE) < BOOTREC_LINE && mapple_bootrec_hash(rec.cmdline) == rec.line_hash;
+		unsigned max = bootrec_line_max(&rec);
+		bool ok = max && (rec.flags & 1) && (base == 0 || rec.base_hash == base) &&
+		    strnlen(rec.cmdline, max) < max && mapple_bootrec_hash(rec.cmdline) == rec.line_hash;
 		if (!ok) {
 			error = ENOENT;
 			goto out;
@@ -680,10 +692,10 @@ mapple_ufs_bootfile(bool write, uint64_t base, char *cmdline, size_t len)
 		goto out;
 	}
 	uint64_t seq = memcmp(rec.magic, "MAPPLEBR", 8) == 0 ? rec.seq + 1 : 1;
-	uint32_t safe = memcmp(rec.magic, "MAPPLEBR", 8) == 0 && rec.version == 1 ? rec.flags & BOOTREC_SAFE : 0;
+	uint32_t safe = bootrec_line_max(&rec) ? rec.flags & BOOTREC_SAFE : 0;
 	bzero(&rec, sizeof(rec));
 	memcpy(rec.magic, "MAPPLEBR", 8);
-	rec.version = 1;
+	rec.version = 2;
 	rec.flags = (n ? 1 : 0) | safe;
 	rec.base_hash = base;
 	rec.seq = seq;
@@ -714,7 +726,7 @@ bootrec_safe_clear(thread_call_param_t p0 __unused, thread_call_param_t p1 __unu
 	if (!error) {
 		memcpy(blk, (const void *)(su.dma + DMA_BOUNCE), UFS_BLOCK);
 		memcpy(&rec, blk, sizeof(rec));
-		if (memcmp(rec.magic, "MAPPLEBR", 8) == 0 && rec.version == 1 && (rec.flags & BOOTREC_SAFE)) {
+		if (bootrec_line_max(&rec) && (rec.flags & BOOTREC_SAFE)) {
 			rec.flags &= ~BOOTREC_SAFE;
 			memcpy(blk, &rec, sizeof(rec));
 			error = bootrec_volume_clear(lba);

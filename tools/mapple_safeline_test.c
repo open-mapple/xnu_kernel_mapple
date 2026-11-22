@@ -30,6 +30,22 @@ safe(const char *payload, const char *after, char *out)
 	snprintf(out, MAPPLE_SAFELINE_MAX, "%s%s", line, after);
 }
 
+/* a loader that puts its own arguments first: the safe pair, then the thermal ones, then the payload's line */
+static void
+check_front(const char *payload)
+{
+	const char *own = "mp_lvts_golden=60 mp_lvts_r=r1.2.3 mp_dvfs_tbl=0x48d58000";
+	char normal[MAPPLE_SAFELINE_MAX], digits[MAPPLE_SAFELINE_MAX], running[MAPPLE_SAFELINE_MAX];
+	char out[MAPPLE_SAFELINE_MAX];
+	snprintf(normal, sizeof(normal), "%s %s", own, payload);
+	safe(payload, "", digits);
+	digits[strlen(digits) - (sizeof(MAPPLE_SAFELINE_ADDED) - 1)] = 0;
+	snprintf(running, sizeof(running), "%s %s %s", &MAPPLE_SAFELINE_ADDED[1], own, digits);
+	assert(mapple_safeline_payload(running, mapple_safeline_hash(normal), out, sizeof(out)));
+	assert(strcmp(out, normal) == 0);
+	assert(!mapple_safeline_payload(running, mapple_safeline_hash("another payload"), out, sizeof(out)));
+}
+
 static void
 check(const char *payload)
 {
@@ -51,6 +67,13 @@ main(void)
 	check("rootrw=1 mp_bt_steps=9");
 	check("rootrw=1");
 	check("mp_gpu=2 mp_gpu=2 mp_wifi_steps=7 xmp_bt_steps=3");
+	check_front("rootrw=1 mp_gpu=2 mp_wifi_steps=5 mp_bt_steps=2 mp_ufsrw=1");
+	check_front("rootrw=1");
+	char longline[MAPPLE_SAFELINE_MAX - 200];
+	memset(longline, 'x', sizeof(longline) - 1);
+	longline[sizeof(longline) - 1] = 0;
+	memcpy(longline, "mp_gpu=2 ", 9);
+	check_front(longline);
 	assert(!mapple_safeline_payload("rootrw=1 mp_gpu=1", mapple_safeline_hash("rootrw=1 mp_gpu=2"), out, sizeof(out)));
 	printf("safeline_test: ok\n");
 	return 0;

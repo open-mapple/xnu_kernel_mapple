@@ -39,7 +39,7 @@ extern int mapple_ufs_bootrec_raw(bool write, uint8_t *blk);                    
 
 #define VL_CMD_MAX      256
 #define VL_REPLY_MAX    8192
-#define BOOTARGS_MAX    608
+#define BOOTARGS_MAX    1024
 
 LCK_GRP_DECLARE(mapple_sysctl_grp, "mapple_sysctl");
 LCK_MTX_DECLARE(mapple_sysctl_mtx, &mapple_sysctl_grp);
@@ -206,7 +206,7 @@ mapple_record_base(uint64_t *base)
 	uint32_t ver, flags;
 	memcpy(&ver, blk + 8, sizeof(ver));
 	memcpy(&flags, blk + 12, sizeof(flags));
-	if (!error && (memcmp(blk, "MAPPLEBR", 8) != 0 || ver != 1 || !(flags & 1))) {
+	if (!error && (memcmp(blk, "MAPPLEBR", 8) != 0 || (ver != 1 && ver != 2) || !(flags & 1))) {
 		error = ENOENT;
 	}
 	memcpy(base, blk + 16, sizeof(*base));
