@@ -802,6 +802,9 @@ fbcon_init(void)
 	fbcon_cols = fbcon_width / (8 * FBCON_SCALE);
 	fbcon_rows = fbcon_height / (16 * FBCON_SCALE);
 	fbcon_col = fbcon_row = 0;
+	if (mapple_console_muted) {
+		return;         /* the loader's picture stays up until the system's first frame (a panic clears as it draws) */
+	}
 	for (uint32_t r = 0; r < fbcon_rows; r++) {
 		fbcon_clear_row(r);
 	}
