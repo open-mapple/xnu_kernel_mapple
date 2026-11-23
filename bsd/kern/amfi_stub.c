@@ -525,6 +525,13 @@ const char mapple_fpd_path[] = "/System/Library/Frameworks/FileProvider.framewor
 TUNABLE(uint32_t, mapple_capd, "mp_capd", 0);
 const char mapple_capd_path[] = "/usr/libexec/cameracaptured";
 
+/*
+ * BlueTool's library, only with mp_bluetool=1: BlueTool alone gets the same answer, so dyld takes the library
+ * kern_exec.c puts into it (com.apple.BlueTool answered there, for the MT6631 the kernel brings up).
+ */
+TUNABLE(uint32_t, mapple_bluetool, "mp_bluetool", 0);
+const char mapple_bluetool_path[] = "/usr/sbin/BlueTool";
+
 static bool
 mapple_runs(proc_t p, const char *exec)
 {
@@ -572,7 +579,8 @@ amfi_stub_syscall(struct proc *p, int call, user_addr_t arg)
 	    AMFI_DYLD_OUTPUT_ALLOW_EMBEDDED_VARS;
 #else
 	if (!mapple_inject && !(mapple_fpd && mapple_runs(p, mapple_fpd_path)) &&
-	    !(mapple_capd && mapple_runs(p, mapple_capd_path))) {
+	    !(mapple_capd && mapple_runs(p, mapple_capd_path)) &&
+	    !(mapple_bluetool && mapple_runs(p, mapple_bluetool_path))) {
 		return ENOPOLICY;
 	}
 	uint64_t allow = AMFI_DYLD_OUTPUT_ALLOW_PATH_VARS | AMFI_DYLD_OUTPUT_ALLOW_LIBRARY_INTERPOSING |

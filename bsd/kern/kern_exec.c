@@ -3266,6 +3266,8 @@ extern uint32_t mapple_fpd;                     /* bsd/kern/amfi_stub.c */
 extern const char mapple_fpd_path[];
 extern uint32_t mapple_capd;
 extern const char mapple_capd_path[];
+extern uint32_t mapple_bluetool;
+extern const char mapple_bluetool_path[];
 #endif
 
 #if CONFIG_PERSONAS
@@ -5946,6 +5948,7 @@ bad:
 #define MAPPLE_INJECT_ENV       "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/tweakloader.dylib"
 #define MAPPLE_FPD_ENV          "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/fpdvolume.dylib"
 #define MAPPLE_CAPD_ENV         "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/capture.dylib"
+#define MAPPLE_BLUETOOL_ENV     "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/bluetool.dylib"
 #endif
 
 __attribute__((noinline))
@@ -6136,6 +6139,8 @@ exec_extract_strings(struct image_params *imgp)
 		mapple_env = MAPPLE_FPD_ENV;
 	} else if (mapple_capd && strncmp(mapple_exec, mapple_capd_path, MAXPATHLEN) == 0) {
 		mapple_env = MAPPLE_CAPD_ENV;
+	} else if (mapple_bluetool && strncmp(mapple_exec, mapple_bluetool_path, MAXPATHLEN) == 0) {
+		mapple_env = MAPPLE_BLUETOOL_ENV;
 	}
 	if (mapple_env != NULL) {
 		error = exec_add_user_string(imgp, CAST_USER_ADDR_T(mapple_env), UIO_SYSSPACE, TRUE);
