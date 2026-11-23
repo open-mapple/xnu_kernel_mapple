@@ -1849,6 +1849,10 @@ static int
 iopolicysys_vfs_ignore_node_permissions(struct proc *p, int cmd, int scope, int policy, struct _iopol_param_t *ipo_param);
 static int
 iopolicysys_vfs_skip_mtime_update(struct proc *p, int cmd, int scope, int policy, struct _iopol_param_t *iop_param);
+#if defined(MAPPLE_PLATFORM)
+static int
+iopolicysys_vfs_support_long_paths(struct proc *p, int cmd, int scope, int policy, struct _iopol_param_t *iop_param);
+#endif
 static int
 iopolicysys_vfs_allow_lowspace_writes(struct proc *p, int cmd, int scope, int policy, struct _iopol_param_t *iop_param);
 static int
@@ -1961,6 +1965,14 @@ iopolicysys(struct proc *p, struct iopolicysys_args *uap, int32_t *retval)
 			goto out;
 		}
 		break;
+#if defined(MAPPLE_PLATFORM)
+	case IOPOL_TYPE_VFS_SUPPORT_LONG_PATHS:
+		error = iopolicysys_vfs_support_long_paths(p, uap->cmd, iop_param.iop_scope, iop_param.iop_policy, &iop_param);
+		if (error) {
+			goto out;
+		}
+		break;
+#endif
 
 	default:
 		error = EINVAL;
@@ -2838,6 +2850,36 @@ iopolicysys_vfs_altlink(struct proc *p, int cmd, int scope, int policy,
 
 	return EINVAL;
 }
+
+#if defined(MAPPLE_PLATFORM)
+/*
+ * iOS 18's long-path policy (type 13), which this kernel predates: the request is kept and answered, paths stay
+ * within MAXPATHLEN as before. fileproviderd asks for it at start and exits with status 1 when it is refused.
+ */
+static int
+iopolicysys_vfs_support_long_paths(struct proc *p, int cmd, int scope, int policy,
+    struct _iopol_param_t *iop_param)
+{
+	if (scope != IOPOL_SCOPE_PROCESS) {
+		return EINVAL;
+	}
+	if (cmd == IOPOL_CMD_GET) {
+		iop_param->iop_policy = (os_atomic_load(&p->p_vfs_iopolicy, relaxed) & P_VFS_IOPOLICY_SUPPORT_LONG_PATHS) ?
+		    IOPOL_VFS_SUPPORT_LONG_PATHS_ON : IOPOL_VFS_SUPPORT_LONG_PATHS_DEFAULT;
+		return 0;
+	}
+	switch (policy) {
+	case IOPOL_VFS_SUPPORT_LONG_PATHS_ON:
+		os_atomic_or(&p->p_vfs_iopolicy, P_VFS_IOPOLICY_SUPPORT_LONG_PATHS, relaxed);
+		return 0;
+	case IOPOL_VFS_SUPPORT_LONG_PATHS_DEFAULT:
+		os_atomic_andnot(&p->p_vfs_iopolicy, P_VFS_IOPOLICY_SUPPORT_LONG_PATHS, relaxed);
+		return 0;
+	default:
+		return EINVAL;
+	}
+}
+#endif
 
 static int
 iopolicysys_vfs_nocache_write_fs_blksize(struct proc *p, int cmd, int scope, int policy,

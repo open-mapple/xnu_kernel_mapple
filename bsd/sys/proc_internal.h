@@ -597,6 +597,9 @@ struct proc_ident {
 #define P_VFS_IOPOLICY_DISALLOW_RW_FOR_O_EVTONLY        0x0200
 #define P_VFS_IOPOLICY_ALTLINK                          0x0400
 #define P_VFS_IOPOLICY_NOCACHE_WRITE_FS_BLKSIZE         0x0800
+#if defined(MAPPLE_PLATFORM)
+#define P_VFS_IOPOLICY_SUPPORT_LONG_PATHS               0x1000  /* recorded only: paths stay within MAXPATHLEN */
+#endif
 
 #define P_VFS_IOPOLICY_INHERITED_MASK                   \
 	(P_VFS_IOPOLICY_FORCE_HFS_CASE_SENSITIVITY | \
