@@ -503,7 +503,12 @@ typedef struct vol_attributes_attr {
 #define ATTR_VOL_ATTRIBUTES                     0x40000000
 #define ATTR_VOL_INFO                           0x80000000
 
+#if defined(MAPPLE_PLATFORM)
+#define ATTR_VOL_OWNER                          0x00400000      /* iOS 18's libsystem asks for it in statfs_ext() */
+#define ATTR_VOL_VALIDMASK                      0xF0FFFFFF
+#else
 #define ATTR_VOL_VALIDMASK                      0xF0BFFFFF
+#endif
 
 /*
  * The list of settable ATTR_VOL_* attributes include the following:

@@ -359,6 +359,9 @@ static struct getvolattrlist_attrtab getvolattrlist_vol_tab[] = {
 	{.attr = ATTR_VOL_FSTYPE, .bits = 0, .size = sizeof(uint32_t)},
 	{.attr = ATTR_VOL_FSTYPENAME, .bits = 0, .size = sizeof(struct attrreference)},
 	{.attr = ATTR_VOL_FSSUBTYPE, .bits = VFSATTR_BIT(f_fssubtype), .size = sizeof(uint32_t)},
+#if defined(MAPPLE_PLATFORM)
+	{.attr = ATTR_VOL_OWNER, .bits = 0, .size = sizeof(uint32_t)},
+#endif
 	{.attr = ATTR_VOL_SIGNATURE, .bits = VFSATTR_BIT(f_signature), .size = sizeof(uint32_t)},
 	{.attr = ATTR_VOL_SIZE, .bits = VFSATTR_BIT(f_blocks)  |  VFSATTR_BIT(f_bsize), .size = sizeof(off_t)},
 	{.attr = ATTR_VOL_SPACEFREE, .bits = VFSATTR_BIT(f_bfree) | VFSATTR_BIT(f_bsize), .size = sizeof(off_t)},
@@ -1591,6 +1594,13 @@ getvolattrlist(vfs_context_t ctx, vnode_t vp, struct attrlist *alp,
 		ATTR_PACK(&ab, vs.f_fssubtype);
 		ab.actual.volattr |= ATTR_VOL_FSSUBTYPE;
 	}
+#if defined(MAPPLE_PLATFORM)
+	/* the mount's owner, last, where iOS 18's statfs_ext() reads it (after the subtype) */
+	if (alp->volattr & ATTR_VOL_OWNER) {
+		ATTR_PACK_CAST(&ab, uint32_t, vfs_statfs(mnt)->f_owner);
+		ab.actual.volattr |= ATTR_VOL_OWNER;
+	}
+#endif
 
 	/* diagnostic */
 	if (!return_valid && (ab.fixedcursor - ab.base) != fixedsize) {
