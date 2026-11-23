@@ -1,0 +1,5 @@
+Open Mapple's XNU: Apple's XNU (APSL 2.0, APPLE_LICENSE) with the changes in this repository's history.
+
+libkern/c++/OSKext.cpp, the kext-summary walk's guard: from xnu-kernel-mtk-helio
+(github.com/oosexgang/xnu-kernel-mtk-helio, commit b957376, wryzzew). MIT, Copyright (c) 2026 the hakios-arm64e-renoir
+contributors.

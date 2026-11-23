@@ -15697,7 +15697,16 @@ OSKext::foreachKextInBacktrace(
 		IOLockLock(sKextSummariesLock);
 	}
 
+#if defined(MAPPLE_PLATFORM)
+	/*
+	 * No kernel extension is loaded here, so gLoadedKextSummaries stays NULL, yet telemetry asks for the extensions in a
+	 * backtrace (telemetry_backtrace_add_kexts, from trap and VM sanitizer telemetry). From xnu-kernel-mtk-helio b957376
+	 * (wryzzew, MIT).
+	 */
+	for (uint32_t i = 0; gLoadedKextSummaries != NULL && i < gLoadedKextSummaries->numSummaries; ++i) {
+#else
 	for (uint32_t i = 0; i < gLoadedKextSummaries->numSummaries; ++i) {
+#endif
 		OSKextLoadedKextSummary * summary;
 
 		summary = gLoadedKextSummaries->summaries + i;
