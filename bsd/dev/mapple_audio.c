@@ -12,6 +12,7 @@
 #include <kern/locks.h>
 #include <libkern/libkern.h>
 #include <mach/mach_time.h>
+#include <pexpert/pexpert.h>
 #include <miscfs/devfs/devfs.h>
 #include <sys/conf.h>
 #include <sys/errno.h>
@@ -142,25 +143,52 @@ audio_close(dev_t dev, __unused int flags, __unused int type, __unused struct pr
 	return 0;
 }
 
-/* While there is sound, its loudest sample once a second (Darwin's volume shows in it: the speaker is in software volume). */
+/*
+ * mp_audio_lr=1: left and right apart, once a second while there is sound (peak, and RMS as a share of full scale), to
+ * see whether one channel carries only a band (the XS chain may give the Speaker's second channel the woofer's).
+ */
+static uint32_t lr_on = 2, lr_said, lr_peak[2];
+static uint64_t lr_sq[2], lr_n;
+
 static void
 say_level(const int16_t *frames, uint32_t count)
 {
 	uint64_t now = mach_absolute_time(), second;
 
+	if (lr_on == 2) {
+		lr_on = 0;
+		(void)PE_parse_boot_argn("mp_audio_lr", &lr_on, sizeof(lr_on));
+	}
 	for (uint32_t i = 0; i < 2 * count; i++) {
 		uint32_t v = frames[i] < 0 ? (uint32_t)-frames[i] : (uint32_t)frames[i];
 
 		second_peak = v > second_peak ? v : second_peak;
+		if (lr_on) {
+			lr_peak[i & 1] = v > lr_peak[i & 1] ? v : lr_peak[i & 1];
+			lr_sq[i & 1] += (uint64_t)v * v;
+		}
 	}
+	lr_n += count;
 	nanoseconds_to_absolutetime(NSEC_PER_SEC, &second);
 	if (now - second_start >= second) {
 		if (second_peak > 0 && sound_said < 30) {
 			sound_said++;
 			printf("audio: the speaker: peak %u of 32768 in the last second\n", second_peak);
 		}
+		if (lr_on && second_peak > 0 && lr_n > 0 && lr_said < 120) {
+			uint64_t ns;
+
+			absolutetime_to_nanoseconds(now - second_start, &ns);
+			lr_said++;
+			/* mean square over full scale squared, in millionths: a sine at full scale reads 500000 */
+			printf("audio: the speaker L/R: peak %u / %u, power %llu / %llu ppm of full scale (%llu frames in %llu ms)\n",
+			    lr_peak[0], lr_peak[1], lr_sq[0] / lr_n * 1000000ULL / (32768ULL * 32768ULL),
+			    lr_sq[1] / lr_n * 1000000ULL / (32768ULL * 32768ULL), lr_n, ns / NSEC_PER_MSEC);
+		}
 		second_peak = 0;
 		second_start = now;
+		lr_peak[0] = lr_peak[1] = 0;
+		lr_sq[0] = lr_sq[1] = lr_n = 0;
 	}
 }
 
