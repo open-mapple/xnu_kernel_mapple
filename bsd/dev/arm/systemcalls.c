@@ -86,6 +86,23 @@ mapple_trace_failed_syscall(proc_t p, int code, const syscall_arg_t *a, int erro
 		return;
 	}
 }
+
+/* mp_enotsup_log=1: the first 64 BSD calls that fail with ENOTSUP, with process and call number. */
+static void
+mapple_log_enotsup(proc_t p, int code)
+{
+	static int enabled = -1;
+	static uint32_t lines;
+
+	if (enabled < 0) {
+		uint32_t on = 0;
+		(void)PE_parse_boot_argn("mp_enotsup_log", &on, sizeof(on));
+		enabled = on != 0;
+	}
+	if (enabled && os_atomic_inc_orig(&lines, relaxed) < 64) {
+		printf("ENOTSUP: %s[%d] syscall %d\n", p->p_comm, proc_getpid(p), code);
+	}
+}
 #endif
 static int      arm_get_u32_syscall_args(uthread_t, arm_saved_state32_t *, const struct sysent *);
 static void     arm_prepare_u32_syscall_return(const struct sysent *, arm_saved_state_t *, uthread_t, int);
@@ -226,6 +243,9 @@ unix_syscall(
 	if (error != 0 && error != ERESTART && error != EJUSTRETURN && mapple_trace_pid != 0 && pid == mapple_trace_pid) {
 		mapple_trace_failed_syscall(proc, code, &uthread->uu_arg[0], error);
 	}
+	if (error == ENOTSUP) {
+		mapple_log_enotsup(proc, code);
+	}
 #endif
 
 #if CONFIG_MACF
@@ -307,6 +327,11 @@ unix_syscall_return(int error)
 #endif /* DEBUG || DEVELOPMENT */
 
 	AUDIT_SYSCALL_EXIT(code, proc, uthread, error);
+#if defined(MAPPLE_PLATFORM)
+	if (error == ENOTSUP) {
+		mapple_log_enotsup(proc, code);
+	}
+#endif
 
 	/*
 	 * Get index into sysent table
