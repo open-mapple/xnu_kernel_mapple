@@ -1870,6 +1870,34 @@ vm_region_object_create(
 }
 #endif /* XNU_PLATFORM_MacOSX */
 
+#if defined(MAPPLE_PLATFORM)
+/*
+ * iOS 18's libmalloc speaks the newer deferred-reclamation interface (allocate/flush/resize); say once per
+ * process which of our calls it reaches and what it gets back.
+ */
+static void
+mapple_log_reclaim(task_t task, const char *call, kern_return_t kr)
+{
+	static int pids[64];
+	static uint32_t used;
+	int pid = task_pid(task);
+	uint32_t n = MIN(os_atomic_load(&used, relaxed), 64u);
+
+	for (uint32_t i = 0; i < n; i++) {
+		if (pids[i] == pid) {
+			return;
+		}
+	}
+	/* ponytail: two threads of one process can both log once; the 64-process cap holds */
+	n = os_atomic_inc_orig(&used, relaxed);
+	if (n >= 64) {
+		return;
+	}
+	pids[n] = pid;
+	printf("reclaim: %s[%d] %s -> %d\n", proc_best_name(get_bsdtask_info(task)), pid, call, kr);
+}
+#endif
+
 kern_return_t
 mach_vm_deferred_reclamation_buffer_init(
 	task_t            task,
@@ -1877,7 +1905,11 @@ mach_vm_deferred_reclamation_buffer_init(
 	mach_vm_size_ut   size)
 {
 #if CONFIG_DEFERRED_RECLAIM
-	return vm_deferred_reclamation_buffer_init_internal(task, address, size);
+	kern_return_t kr = vm_deferred_reclamation_buffer_init_internal(task, address, size);
+#if defined(MAPPLE_PLATFORM)
+	mapple_log_reclaim(task, "buffer_init", kr);
+#endif
+	return kr;
 #else
 	(void) task;
 	(void) address;
@@ -1899,7 +1931,11 @@ mach_vm_deferred_reclamation_buffer_synchronize(
 	 */
 	mach_vm_size_t num_entries_to_reclaim =
 	    VM_SANITIZE_UNSAFE_UNWRAP(num_entries_to_reclaim_u);
-	return vm_deferred_reclamation_buffer_synchronize_internal(task, num_entries_to_reclaim);
+	kern_return_t kr = vm_deferred_reclamation_buffer_synchronize_internal(task, num_entries_to_reclaim);
+#if defined(MAPPLE_PLATFORM)
+	mapple_log_reclaim(task, "buffer_synchronize", kr);
+#endif
+	return kr;
 #else
 	(void) task;
 	(void) num_entries_to_reclaim;
@@ -1919,7 +1955,11 @@ mach_vm_deferred_reclamation_buffer_update_reclaimable_bytes(
 	 */
 	mach_vm_size_t reclaimable_bytes =
 	    VM_SANITIZE_UNSAFE_UNWRAP(reclaimable_bytes_u);
-	return vm_deferred_reclamation_buffer_update_reclaimable_bytes_internal(task, reclaimable_bytes);
+	kern_return_t kr = vm_deferred_reclamation_buffer_update_reclaimable_bytes_internal(task, reclaimable_bytes);
+#if defined(MAPPLE_PLATFORM)
+	mapple_log_reclaim(task, "buffer_update_reclaimable_bytes", kr);
+#endif
+	return kr;
 #else
 	(void) task;
 	(void) reclaimable_bytes;
