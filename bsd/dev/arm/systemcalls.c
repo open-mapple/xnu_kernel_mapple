@@ -87,20 +87,35 @@ mapple_trace_failed_syscall(proc_t p, int code, const syscall_arg_t *a, int erro
 	}
 }
 
-/* mp_enotsup_log=1: the first 64 BSD calls that fail with ENOTSUP, with process and call number. */
+/* mp_enotsup_log=1: BSD calls that fail with ENOTSUP, each distinct process, call and first argument once (64 at most). */
 static void
-mapple_log_enotsup(proc_t p, int code)
+mapple_log_enotsup(proc_t p, int code, uint64_t arg0)
 {
 	static int enabled = -1;
 	static uint32_t lines;
+	static struct { int pid, code; uint64_t arg0; } seen[64];
+	int pid = proc_getpid(p);
 
 	if (enabled < 0) {
 		uint32_t on = 0;
 		(void)PE_parse_boot_argn("mp_enotsup_log", &on, sizeof(on));
 		enabled = on != 0;
 	}
-	if (enabled && os_atomic_inc_orig(&lines, relaxed) < 64) {
-		printf("ENOTSUP: %s[%d] syscall %d\n", p->p_comm, proc_getpid(p), code);
+	if (!enabled) {
+		return;
+	}
+	for (uint32_t i = 0; i < MIN(os_atomic_load(&lines, relaxed), 64u); i++) {
+		if (seen[i].pid == pid && seen[i].code == code && seen[i].arg0 == arg0) {
+			return;
+		}
+	}
+	/* ponytail: two threads can log the same triple once each; the 64-line cap holds */
+	uint32_t n = os_atomic_inc_orig(&lines, relaxed);
+	if (n < 64) {
+		seen[n].pid = pid;
+		seen[n].code = code;
+		seen[n].arg0 = arg0;
+		printf("ENOTSUP: %s[%d] syscall %d arg0 %#llx\n", p->p_comm, proc_getpid(p), code, (unsigned long long)arg0);
 	}
 }
 #endif
@@ -244,7 +259,7 @@ unix_syscall(
 		mapple_trace_failed_syscall(proc, code, &uthread->uu_arg[0], error);
 	}
 	if (error == ENOTSUP) {
-		mapple_log_enotsup(proc, code);
+		mapple_log_enotsup(proc, code, uthread->uu_arg[0]);
 	}
 #endif
 
@@ -329,7 +344,7 @@ unix_syscall_return(int error)
 	AUDIT_SYSCALL_EXIT(code, proc, uthread, error);
 #if defined(MAPPLE_PLATFORM)
 	if (error == ENOTSUP) {
-		mapple_log_enotsup(proc, code);
+		mapple_log_enotsup(proc, code, uthread->uu_arg[0]);
 	}
 #endif
 
