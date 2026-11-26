@@ -38,6 +38,72 @@
 
 #include <libkern/libkern.h>
 
+#if defined(MAPPLE_PLATFORM)
+#include <pexpert/pexpert.h>
+
+/*
+ * work_interval_instance_start/update/finish (ops 6-8, not in xnu's open sources): taken as advisory hints, with no
+ * scheduler change, so os_workgroup_interval_start stops failing. mp_wi_instance=0 gives the old ENOTSUP.
+ * The 0x60-byte instance, from libsystem_kernel 22H374: +0x00 work interval id, +0x08 instance id (0 until started;
+ * update and finish skip the call while it is 0), +0x10 start, +0x18 finish, +0x20 deadline, +0x28 complexity,
+ * +0x30 create flags, +0x38..0x5f telemetry (left alone).
+ */
+#define WI_INSTANCE_LEN 0x60
+
+static int
+mapple_wi_reject(uint32_t op, const char *why)
+{
+	static uint32_t lines;
+
+	if (os_atomic_inc_orig(&lines, relaxed) < 16) {
+		printf("work_interval: %s[%d] op %u refused: %s\n", proc_best_name(current_proc()), proc_selfpid(), op, why);
+	}
+	return EINVAL;
+}
+
+static int
+mapple_wi_instance(struct work_interval_ctl_args *uap)
+{
+	static int enabled = -1;
+	static uint64_t next_id;
+	uint64_t inst[WI_INSTANCE_LEN / sizeof(uint64_t)];
+	int error;
+
+	if (enabled < 0) {
+		uint32_t on = 1;
+		(void)PE_parse_boot_argn("mp_wi_instance", &on, sizeof(on));
+		enabled = on != 0;
+	}
+	if (!enabled) {
+		return ENOTSUP;
+	}
+	if (uap->arg == USER_ADDR_NULL) {
+		return mapple_wi_reject(uap->operation, "no instance");
+	}
+	if (uap->work_interval_id == 0) {
+		return mapple_wi_reject(uap->operation, "work interval id 0");
+	}
+	if (uap->len != WI_INSTANCE_LEN) {
+		return mapple_wi_reject(uap->operation, "instance length");
+	}
+	if ((error = copyin(uap->arg, inst, sizeof(inst)))) {
+		return error;
+	}
+	if (inst[0] != uap->work_interval_id) {
+		return mapple_wi_reject(uap->operation, "instance of another work interval");
+	}
+	if (!kern_work_interval_is_current(current_thread(), uap->work_interval_id)) {
+		return mapple_wi_reject(uap->operation, "not the thread's work interval");
+	}
+	if (uap->operation == WORK_INTERVAL_OPERATION_INSTANCE_START && inst[1] == 0) {
+		uint64_t id = os_atomic_inc(&next_id, relaxed);
+
+		return copyout(&id, uap->arg + sizeof(uint64_t), sizeof(id));
+	}
+	return 0;
+}
+#endif
+
 int
 work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
     __unused int32_t *retval)
@@ -54,6 +120,12 @@ work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
 	mach_port_name_t port_name;
 
 	switch (operation) {
+#if defined(MAPPLE_PLATFORM)
+	case WORK_INTERVAL_OPERATION_INSTANCE_START:
+	case WORK_INTERVAL_OPERATION_INSTANCE_UPDATE:
+	case WORK_INTERVAL_OPERATION_INSTANCE_FINISH:
+		return mapple_wi_instance(uap);
+#endif
 	case WORK_INTERVAL_OPERATION_CREATE:
 		return ENOTSUP;
 	case WORK_INTERVAL_OPERATION_CREATE2:

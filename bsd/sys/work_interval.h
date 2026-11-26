@@ -299,6 +299,12 @@ int     work_interval_leave(void);
 #define WORK_INTERVAL_OPERATION_GET_FLAGS 0x00000009    /* arg is a port name */
 #define WORK_INTERVAL_OPERATION_SET_NAME  0x0000000a    /* arg is name string (char[WORK_INTERVAL_NAME_MAX])*/
 #define WORK_INTERVAL_OPERATION_SET_WORKLOAD_ID  0x0000000b    /* arg is a work_interval_workload_id_params */
+#if defined(MAPPLE_PLATFORM)
+/* libsystem_kernel's work_interval_instance_start/update/finish (iOS 18): arg is its 0x60-byte instance */
+#define WORK_INTERVAL_OPERATION_INSTANCE_START   0x00000006
+#define WORK_INTERVAL_OPERATION_INSTANCE_UPDATE  0x00000007
+#define WORK_INTERVAL_OPERATION_INSTANCE_FINISH  0x00000008
+#endif
 #define WORK_INTERVAL_NAME_MAX  32
 #define WORK_INTERVAL_WORKLOAD_ID_NAME_MAX  64
 

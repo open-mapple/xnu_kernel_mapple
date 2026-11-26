@@ -1050,6 +1050,15 @@ work_interval_thread_terminate(thread_t thread)
 	return KERN_SUCCESS;
 }
 
+#if defined(MAPPLE_PLATFORM)
+/* The thread has adopted the work interval with this id (kern_work_interval_notify's own check). */
+bool
+kern_work_interval_is_current(thread_t thread, uint64_t work_interval_id)
+{
+	return thread->th_work_interval != NULL && thread->th_work_interval->wi_id == work_interval_id;
+}
+#endif
+
 kern_return_t
 kern_work_interval_notify(thread_t thread, struct kern_work_interval_args* kwi_args)
 {
