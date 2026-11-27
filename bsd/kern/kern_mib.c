@@ -282,6 +282,10 @@ sysctl_hw_generic_cpu_info(int perflevel, int arg2 __unused)
 	return cpu_info;
 }
 
+#if defined(MAPPLE_PLATFORM)
+extern bool mapple_cam_proc(proc_t p);          /* bsd/kern/amfi_stub.c */
+#endif
+
 /*
  * Supporting some variables requires us to do "real" work.  We
  * gather some of that here.
@@ -569,6 +573,12 @@ sysctl_hw_generic(__unused struct sysctl_oid *oidp, void *arg1,
 		return SYSCTL_OUT(req, dummy, strlen(dummy) + 1);
 	case HW_MODEL:
 		bzero(dummy, sizeof(dummy));
+#if defined(MAPPLE_PLATFORM)
+		if (mapple_cam_proc(req->p)) {
+			strlcpy(dummy, "J172AP", sizeof(dummy));
+			return SYSCTL_OUT(req, dummy, strlen(dummy) + 1);
+		}
+#endif
 		if (!PEGetModelName(dummy, 64)) {
 			return EINVAL;
 		}

@@ -555,6 +555,32 @@ mapple_capd_proc(proc_t p)
 {
 	return mapple_capd && mapple_runs(p, mapple_capd_path);
 }
+
+/*
+ * The camera's processes with mp_cam_j172=1: CMCapture and AVGestalt pick devices, formats and features by hw.model,
+ * and an iPadOS root has them for J172 only (D321 is an iPhone XS there).
+ */
+static TUNABLE(uint32_t, mapple_cam_j172, "mp_cam_j172", 0);
+static const char *const mapple_cam_paths[] = {
+	"/Applications/Camera.app/Camera",
+	"/Applications/Camera.app/Extensions/LockScreenCamera.appex/LockScreenCamera",
+	mapple_capd_path,
+};
+
+bool mapple_cam_proc(proc_t p);
+bool
+mapple_cam_proc(proc_t p)
+{
+	if (!mapple_cam_j172) {
+		return false;
+	}
+	for (size_t i = 0; i < sizeof(mapple_cam_paths) / sizeof(mapple_cam_paths[0]); i++) {
+		if (mapple_runs(p, mapple_cam_paths[i])) {
+			return true;
+		}
+	}
+	return false;
+}
 #define AMFI_SYSCALL_CHECK_DYLD_POLICY_SELF     90
 #define AMFI_DYLD_OUTPUT_ALLOW_AT_PATH                  (1ULL << 0)
 #define AMFI_DYLD_OUTPUT_ALLOW_PATH_VARS                (1ULL << 1)
