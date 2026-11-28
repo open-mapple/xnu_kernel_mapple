@@ -182,6 +182,13 @@ test_fusion(void)
 	CHECK(m[0] == 4 && close_to(f32(m + 0x28), 0, 0.01) && close_to(f32(m + 0x28 + 8), 0, 0.01));
 }
 
+static void
+test_lux(void)
+{
+	/* run 44's 360677 and a negative value are not lux; 0 and 100000 are */
+	CHECK(!spu_lux_ok(360677) && !spu_lux_ok(-1) && spu_lux_ok(0) && spu_lux_ok(100000) && spu_lux_ok(23));
+}
+
 int
 main(void)
 {
@@ -189,6 +196,7 @@ main(void)
 	test_messages();
 	test_maths();
 	test_fusion();
+	test_lux();
 	printf("spu messages: %s\n", failures ? "FAILED" : "all passed");
 	return failures != 0;
 }

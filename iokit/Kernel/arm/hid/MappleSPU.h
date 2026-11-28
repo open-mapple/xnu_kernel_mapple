@@ -142,6 +142,13 @@ spu_wake(uint8_t m[SPU_WAKE_LEN], uint8_t event, bool host_awake)
 	m[6] = 1;
 }
 
+/* The hub's light value as lux iOS may see: anything below 0 or above 100000 is a bad record, not light. */
+static inline bool
+spu_lux_ok(int32_t raw)
+{
+	return raw >= 0 && raw <= 100000;
+}
+
 /* ---- orientation (0x20/0x8A): LastOrientation's answer to [0x02] ---- */
 
 #define SPU_ORIENT_REPLY_LEN    10
