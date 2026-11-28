@@ -142,6 +142,66 @@ spu_wake(uint8_t m[SPU_WAKE_LEN], uint8_t event, bool host_awake)
 	m[6] = 1;
 }
 
+/*
+ * Raise to wake from the accelerometer (iOS frame, Q16 g): lying flat for SPU_LIFT_FLAT_US arms it; leaving flat and,
+ * within SPU_LIFT_WINDOW_US, holding the top up (-y over 0.5 g) for SPU_LIFT_HOLD_US is a lift. It fires only with the
+ * screen off and nothing near, once per arming. Laid flat again for SPU_LIFT_HOLD_US within 10 s dismisses it.
+ */
+#define SPU_LIFT_FLAT_US        1000000
+#define SPU_LIFT_WINDOW_US      1500000
+#define SPU_LIFT_HOLD_US        200000
+#define SPU_LIFT_DISMISS_US     10000000
+#define SPU_LIFT_FLAT_G         58982           /* 0.9 g */
+#define SPU_LIFT_UP_G           32768           /* 0.5 g */
+
+struct spu_lift {
+	uint64_t flat_since, left_flat, up_since, woke;   /* us (never 0 for a real sample); 0 = not now */
+	bool armed;
+};
+
+/* 0, SPU_WAKE_DETECTED or SPU_WAKE_DISMISSED */
+static inline uint8_t
+spu_lift_step(struct spu_lift *l, int32_t y, int32_t z, uint64_t now, bool screen_on, bool near)
+{
+	bool flat = (z < 0 ? -z : z) > SPU_LIFT_FLAT_G, up = -y > SPU_LIFT_UP_G;
+
+	if (l->woke && now - l->woke > SPU_LIFT_DISMISS_US) {
+		l->woke = 0;
+	}
+	if (flat) {
+		if (!l->flat_since) {
+			l->flat_since = now;
+		}
+		l->up_since = 0;
+		if (l->woke && now - l->flat_since >= SPU_LIFT_HOLD_US) {
+			l->woke = 0;
+			return SPU_WAKE_DISMISSED;
+		}
+		if (!l->woke && now - l->flat_since >= SPU_LIFT_FLAT_US) {
+			l->armed = true;
+		}
+		return 0;
+	}
+	if (l->flat_since) {
+		l->left_flat = now;
+		l->flat_since = 0;
+	}
+	if (!up) {
+		l->up_since = 0;
+		return 0;
+	}
+	if (!l->up_since) {
+		l->up_since = now;
+	}
+	if (l->armed && l->left_flat && l->up_since - l->left_flat <= SPU_LIFT_WINDOW_US &&
+	    now - l->up_since >= SPU_LIFT_HOLD_US && !screen_on && !near) {
+		l->armed = false;
+		l->woke = now;
+		return SPU_WAKE_DETECTED;
+	}
+	return 0;
+}
+
 /* The hub's light value as lux iOS may see: anything below 0 or above 100000 is a bad record, not light. */
 static inline bool
 spu_lux_ok(int32_t raw)

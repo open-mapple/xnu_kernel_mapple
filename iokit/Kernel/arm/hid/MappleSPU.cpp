@@ -12,8 +12,8 @@
  *   orientation    0x20/0x8A    from gravity (mtk_scp_hub.h), held 300 ms, usages 0x64-0x6A, its time as a 0xFF15/2 child
  * and, with mp_sensor_steps=5, what locationd reads as vendor-defined reports (MappleSPU.h has the formats):
  *   CMA            0xFF0C/0x01  steps (StepCountUpdate) and activity (MotionStateUpdate) from the hub's step counter
- *   gesture        0xFF0C/0x03  raise to wake (detected) from the hub's pickup gesture; dismissed when it is laid
- *                               flat again within 10 s
+ *   gesture        0xFF0C/0x03  raise to wake from the accelerometer (MappleSPU.h: flat, then raised with the screen
+ *                               off and nothing near); dismissed when it is laid flat again within 10 s
  *   device motion  0xFF0C/0x04  9 axes (attitude to magnetic north, heading), /0x05 6 axes, /0x07 3 axes
  *
  * Each service carries IOCFPlugInTypes for AppleSPULib, whose DriverClass opens it with type 'ashd' (our
@@ -48,12 +48,12 @@ extern "C" {
 uint64_t mach_absolute_time(void);
 void absolutetime_to_nanoseconds(uint64_t abstime, uint64_t *result);
 void mtk_scp_sensor_set(uint8_t type, uint32_t period_us, uint32_t latency_us);         /* bsd/dev/mtk_scp.c */
-void mtk_scp_sensor_rearm(uint8_t type);
 volatile uint8_t *mapple_spu_ring(uint64_t *pa);
 void mapple_spu_start(uint32_t steps);
 void mapple_spu_record(const struct sh_record *r, uint64_t ticks);
 void mapple_spu_tick(void);
 uint32_t mapple_spu_published(void);
+bool mapple_fb_display_on(void);
 }
 
 enum {
@@ -228,7 +228,15 @@ als_say(bool real, uint32_t lux, const char *how)
 		IOLog("SPU: light raw none -> %u lux (default, %s)\n", lux, how);
 	}
 }
-static uint64_t gWokeTicks;             /* raise to wake detected, not yet dismissed */
+static struct spu_lift gLift;
+static bool gProxNear, gDisplayOn = true;
+
+/* The display driver's (MappleFramebuffer.cpp); without one the screen never counts as off. */
+extern "C" __attribute__((weak)) bool
+mapple_fb_display_on(void)
+{
+	return true;
+}
 
 /* the latest of each, iOS's units (Q16), for the fusion */
 static int32_t gAccel[3], gGyro[3], gMag[3];
@@ -279,17 +287,20 @@ spu_update(void)
 	bool gesture = gSPU[SPU_GESTURE] != NULL;
 	IOLockUnlock(gSPULock);
 
+	/* raise to wake watches the accelerometer, and proximity while the screen is off */
+	accel = fastest(accel, gesture ? 40000 : 0);
+
 	if (gSteps == 3) {
 		accel = gStep3AccelUs;  /* step 3 runs the accelerometer whatever iOS asks (mp_scp_accel_us, default 50 Hz) */
 	}
 	/* batching only when nothing else needs the sensor live */
-	mtk_scp_sensor_set(SH_ACCEL, accel, accel == on(SPU_ACCEL) && !on(SPU_ORIENT) && !dm ? latency[SPU_ACCEL] : 0);
+	mtk_scp_sensor_set(SH_ACCEL, accel, accel == on(SPU_ACCEL) && !on(SPU_ORIENT) && !dm && !gesture ?
+	    latency[SPU_ACCEL] : 0);
 	mtk_scp_sensor_set(SH_GYRO, gyro, gyro == on(SPU_GYRO) && !dm ? latency[SPU_GYRO] : 0);
 	mtk_scp_sensor_set(SH_MAG, mag, mag == on(SPU_COMPASS) && !on(SPU_DM9) ? latency[SPU_COMPASS] : 0);
-	mtk_scp_sensor_set(SH_PROX, on(SPU_PROX), 0);
+	mtk_scp_sensor_set(SH_PROX, fastest(on(SPU_PROX), gesture && !gDisplayOn ? 100000 : 0), 0);
 	mtk_scp_sensor_set(SH_LIGHT, on(SPU_ALS), latency[SPU_ALS]);
 	mtk_scp_sensor_set(SH_STEP_COUNTER, steps ? 1000000 : 0, 0);
-	mtk_scp_sensor_set(SH_PICKUP, gesture ? 1000000 : 0, 0);
 }
 
 bool
@@ -607,15 +618,15 @@ mapple_spu_record(const struct sh_record *r, uint64_t ticks)
 				}
 				IOLog("SPU: orientation 0x%x\n", o);
 				s->post(e);
-				if (gWokeTicks && (o == SH_ORIENT_FACE_UP || o == SH_ORIENT_FACE_DOWN) && gSPU[SPU_GESTURE]) {
-					uint8_t m[SPU_WAKE_LEN];
-					if (ticks_us(ticks) - ticks_us(gWokeTicks) < 10000000) {
-						spu_wake(m, SPU_WAKE_DISMISSED, true);
-						gSPU[SPU_GESTURE]->vendor(ticks, m, SPU_WAKE_LEN);
-						IOLog("SPU: laid down -> raise to wake dismissed\n");
-					}
-					gWokeTicks = 0;
-				}
+			}
+		}
+		if ((s = gSPU[SPU_GESTURE])) {
+			uint8_t event = spu_lift_step(&gLift, v[1], v[2], ticks_us(ticks), gDisplayOn, gProxNear);
+			if (event) {
+				uint8_t m[SPU_WAKE_LEN];
+				spu_wake(m, event, event == SPU_WAKE_DISMISSED);
+				s->vendor(ticks, m, SPU_WAKE_LEN);
+				IOLog("SPU: raise to wake %s\n", event == SPU_WAKE_DETECTED ? "detected" : "dismissed (laid down)");
 			}
 		}
 		break;
@@ -637,6 +648,7 @@ mapple_spu_record(const struct sh_record *r, uint64_t ticks)
 		break;
 	case SH_PROX:
 		/* proximity_t {u32 steps, i32 oneshot}: oneshot 0 = near, as Android's distance */
+		gProxNear = r->d[1] == 0;
 		if ((s = gSPU[SPU_PROX]) && s->fReportUs) {
 			s->post(IOHIDEvent::proximityEvent(ticks, r->d[1] == 0 ? PROX_NEAR : 0, (UInt32)r->d[0]));
 			if (s->fSequence++ < 20) {
@@ -666,16 +678,6 @@ mapple_spu_record(const struct sh_record *r, uint64_t ticks)
 	case SH_STEP_COUNTER:
 		steps((uint32_t)r->d[0], ticks);
 		break;
-	case SH_PICKUP:
-		if ((s = gSPU[SPU_GESTURE])) {
-			uint8_t m[SPU_WAKE_LEN];
-			spu_wake(m, SPU_WAKE_DETECTED, false);
-			s->vendor(ticks, m, SPU_WAKE_LEN);
-			gWokeTicks = ticks;
-			IOLog("SPU: pickup -> raise to wake\n");
-		}
-		mtk_scp_sensor_rearm(SH_PICKUP);        /* one shot: enabled again for the next */
-		break;
 	}
 }
 
@@ -691,11 +693,19 @@ mapple_spu_published(void)
 	return m;
 }
 
-/* Once a second from the hub's thread: the last steps out, and static once they stop. */
+/* Once a second from the hub's thread: the last steps out, static once they stop, and the screen's state. */
 extern "C" void
 mapple_spu_tick(void)
 {
 	uint64_t now = mach_absolute_time();
+	bool display = mapple_fb_display_on();
+
+	if (display != gDisplayOn) {
+		gDisplayOn = display;
+		if (gSPU[SPU_GESTURE]) {
+			spu_update();
+		}
+	}
 
 	if (gStepCount != gStepsSent) {
 		send_steps(now);

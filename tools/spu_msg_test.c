@@ -1,7 +1,7 @@
 /*
  * iokit/Kernel/arm/hid/MappleSPU.h on this machine: floats built from fixed point, the CMA, wake and LastOrientation
  * messages at locationd's offsets, the integer square root and atan2, and the attitude filter (still, tilted,
- * turning, heading). Run by tools/scp-hub-test.sh.
+ * turning, heading), and raise to wake. Run: cc -O2 -Wall -Wextra tools/spu_msg_test.c -lm && ./a.out
  */
 #include <math.h>
 #include <stdio.h>
@@ -182,6 +182,60 @@ test_fusion(void)
 	CHECK(m[0] == 4 && close_to(f32(m + 0x28), 0, 0.01) && close_to(f32(m + 0x28 + 8), 0, 0.01));
 }
 
+/* feed `n` samples 40 ms apart (25 Hz); the last non-zero event, and how many there were */
+static uint8_t
+lift_feed(struct spu_lift *l, uint64_t *t, int n, int32_t y, int32_t z, bool screen_on, bool near, int *events)
+{
+	uint8_t last = 0;
+
+	for (int i = 0; i < n; i++) {
+		uint8_t e = spu_lift_step(l, y, z, *t += 40000, screen_on, near);
+		if (e) {
+			last = e;
+			(*events)++;
+		}
+	}
+	return last;
+}
+
+static void
+test_lift(void)
+{
+	const int32_t g = 65536, up_y = -45875, up_z = -45875;        /* about 45 degrees up */
+	struct spu_lift l = { 0 };
+	uint64_t t = 1000000;
+	int ev = 0;
+
+	/* flat 1.2 s, raised and held 0.4 s with the screen off: one wake, once */
+	lift_feed(&l, &t, 30, 0, -g, false, false, &ev);
+	CHECK(lift_feed(&l, &t, 10, up_y, up_z, false, false, &ev) == SPU_WAKE_DETECTED && ev == 1);
+	CHECK(lift_feed(&l, &t, 50, up_y, up_z, false, false, &ev) == 0 && ev == 1);
+	/* laid down again within 10 s: dismissed */
+	CHECK(lift_feed(&l, &t, 10, 0, -g, false, false, &ev) == SPU_WAKE_DISMISSED && ev == 2);
+	/* armed again after a second flat; a short wobble up (120 ms) is not a lift */
+	lift_feed(&l, &t, 30, 0, -g, false, false, &ev);
+	CHECK(lift_feed(&l, &t, 3, up_y, up_z, false, false, &ev) == 0);
+	CHECK(lift_feed(&l, &t, 30, 0, -g, false, false, &ev) == 0 && ev == 2);
+	/* screen on, or something near: no wake */
+	CHECK(lift_feed(&l, &t, 10, up_y, up_z, true, false, &ev) == 0);
+	lift_feed(&l, &t, 30, 0, -g, false, false, &ev);
+	CHECK(lift_feed(&l, &t, 10, up_y, up_z, false, true, &ev) == 0 && ev == 2);
+	/* not flat first (carried upright, from a pocket): no wake */
+	struct spu_lift m = { 0 };
+	ev = 0;
+	CHECK(lift_feed(&m, &t, 100, -g, 0, false, false, &ev) == 0 && ev == 0);
+	/* flat, then tilted halfway for 2 s before coming up: outside the window */
+	lift_feed(&m, &t, 30, 0, -g, false, false, &ev);
+	lift_feed(&m, &t, 50, -16384, -55000, false, false, &ev);
+	CHECK(lift_feed(&m, &t, 10, up_y, up_z, false, false, &ev) == 0 && ev == 0);
+	/* a wake not laid down within 10 s stays: no late dismissal */
+	struct spu_lift k = { 0 };
+	lift_feed(&k, &t, 30, 0, -g, false, false, &ev);
+	CHECK(lift_feed(&k, &t, 10, up_y, up_z, false, false, &ev) == SPU_WAKE_DETECTED && ev == 1);
+	lift_feed(&k, &t, 300, up_y, up_z, false, false, &ev);
+	CHECK(lift_feed(&k, &t, 10, 0, -g, false, false, &ev) == 0 && ev == 1);
+}
+
 static void
 test_lux(void)
 {
@@ -197,6 +251,7 @@ main(void)
 	test_maths();
 	test_fusion();
 	test_lux();
+	test_lift();
 	printf("spu messages: %s\n", failures ? "FAILED" : "all passed");
 	return failures != 0;
 }
