@@ -60,7 +60,7 @@ spu_zero(uint8_t *p, unsigned n)
 /* ---- CMA (0xFF0C/1): steps and activity, as CMMotionCoprocessorReply messages ---- */
 
 #define CMA_MOTION_STATE        0x03
-#define CMA_MOTION_STATE_LEN    119
+#define CMA_MOTION_STATE_LEN    105
 #define CMA_STEP_COUNT          0x04
 #define CMA_STEP_COUNT_LEN      64
 #define CMA_CONFIGURE           0x06    /* a command: +1 enableActivity, +2 enableStepCounting */
@@ -475,7 +475,7 @@ spu_heading(const struct spu_fusion *f)
 
 /* ---- device motion (0xFF0C/4 type 2, /5 type 3, /7 type 4) ---- */
 
-#define SPU_DM9_LEN             88
+#define SPU_DM9_LEN             100
 #define SPU_DM_LEN              52
 
 struct spu_motion {
@@ -531,7 +531,7 @@ spu_dm9(uint8_t m[SPU_DM9_LEN], const struct spu_motion *o)
 	spu_vec_f32(m + 0x2c, o->rate, 3, 16);
 	spu_vec_f32(m + 0x38, o->user, 3, 16);
 	spu_put32(m + 0x44, spu_f32(o->heading, 16));
-	/* +0x48 accuracy, +0x4c the field's bias: 0 */
+	/* +0x48 accuracy, +0x4c the field's bias, +0x58 the bias estimate's variance: 0 */
 }
 
 static inline void

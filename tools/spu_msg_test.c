@@ -73,7 +73,7 @@ test_messages(void)
 
 	spu_cma_motion(m, CMA_WALKING, 2, 7, 9000000, 4000000);
 	CHECK(m[0] == 3 && m[1] == 2 && u32(m + 4) == 0x10 && m[0x0a] == 1 && u32(m + 0x0c) == 7);
-	CHECK(u32(m + 0x10) == 9000000 && u32(m + 0x18) == 4000000 && u32(m + 0x20) == 0x10 && m[0x24] == 2 && m[118] == 0);
+	CHECK(u32(m + 0x10) == 9000000 && u32(m + 0x18) == 4000000 && u32(m + 0x20) == 0x10 && m[0x24] == 2 && m[CMA_MOTION_STATE_LEN - 1] == 0);
 
 	static const uint8_t wake[8] = { 6, 1, 1, 1, 1, 0, 1, 0 }, dismiss[8] = { 6, 2, 1, 1, 1, 1, 1, 0 };
 	spu_wake(m, SPU_WAKE_DETECTED, false);
