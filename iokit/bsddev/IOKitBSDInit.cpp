@@ -801,6 +801,20 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
 		if (ufs_error) {
 			panic("IOFindBSDRoot: MT6781 UFS root %s unavailable: %d", rdBootVar, ufs_error);
 		}
+		// MobileGestalt's DiskUsage (Settings > About capacity) reads Size from the entry with BSD Name disk0.
+		static bool disk0_done;
+		IOService *disk0 = disk0_done ? NULL : OSTypeAlloc(IOService);
+		if (disk0 && disk0->init()) {
+			extern uint64_t mapple_ufs_rootbytes(void);
+			disk0_done = true;
+			disk0->setName("disk0");
+			disk0->setProperty(kIOBSDNameKey, "disk0");
+			disk0->setProperty("Size", mapple_ufs_rootbytes(), 64);
+			if (disk0->attach(IOService::getResourceService())) {
+				disk0->registerService();
+			}
+		}
+		OSSafeReleaseNULL(disk0);
 		strlcpy(rootName, rdBootVar, rootNameSize);
 		IOLog("BSD root: %s, major %d, minor %d\n", rootName, major(*root), minor(*root));
 		*oflags = 0;

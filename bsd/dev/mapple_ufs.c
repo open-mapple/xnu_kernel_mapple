@@ -1303,4 +1303,13 @@ mapple_ufs_rootdev(dev_t *dev)
 	*dev = su.bdev;
 	return 0;
 }
+
+/* Size of the root partition in bytes, for the disk0 entry storage code looks up (IOFindBSDRoot). */
+uint64_t mapple_ufs_rootbytes(void);
+
+uint64_t
+mapple_ufs_rootbytes(void)
+{
+	return su.nblocks * UFS_BLOCK;
+}
 #endif /* MAPPLE_UFS_ROOT */
