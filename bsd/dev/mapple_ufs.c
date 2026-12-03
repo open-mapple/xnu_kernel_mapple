@@ -1304,12 +1304,27 @@ mapple_ufs_rootdev(dev_t *dev)
 	return 0;
 }
 
-/* Size of the root partition in bytes, for the disk0 entry storage code looks up (IOFindBSDRoot). */
+/*
+ * Size for the disk0 entry storage code looks up (IOFindBSDRoot): the HFS+ volume's, from its header, which ends
+ * before the partition does; the partition's if the header can't be read.
+ */
 uint64_t mapple_ufs_rootbytes(void);
 
 uint64_t
 mapple_ufs_rootbytes(void)
 {
-	return su.nblocks * UFS_BLOCK;
+	uint64_t bytes = su.nblocks * UFS_BLOCK;
+	lck_mtx_lock(&mapple_ufs_lock);
+	if (ufs_read_blocks(su.first_block, 1) == 0) {
+		const uint8_t *vh = (const uint8_t *)(su.dma + DMA_BOUNCE) + 1024;
+		uint16_t sig = (uint16_t)(vh[0] << 8 | vh[1]);
+		uint64_t bsize = (uint64_t)vh[40] << 24 | vh[41] << 16 | vh[42] << 8 | vh[43];
+		uint64_t total = (uint64_t)vh[44] << 24 | vh[45] << 16 | vh[46] << 8 | vh[47];
+		if ((sig == 0x482b || sig == 0x4858) && bsize * total > 0 && bsize * total <= bytes) {
+			bytes = bsize * total;
+		}
+	}
+	lck_mtx_unlock(&mapple_ufs_lock);
+	return bytes;
 }
 #endif /* MAPPLE_UFS_ROOT */
