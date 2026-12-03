@@ -32,6 +32,8 @@
 #include <kern/assert.h>
 #include <kern/misc_protos.h>
 #include <kern/monotonic.h>
+#include <kern/clock.h>
+#include <kern/thread_call.h>
 #include <mach/vm_types.h>
 #include <mach/vm_param.h>
 #include <vm/vm_kern.h>
@@ -1532,6 +1534,143 @@ SECURITY_READ_ONLY_LATE(static pmap_paddr_t) mapple_holes[MAPPLE_HOLES_MAX][2];
 SECURITY_READ_ONLY_LATE(static uint64_t) mapple_hole_bytes;
 SECURITY_READ_ONLY_LATE(static bool) mapple_mem4g_asked;
 
+/*
+ * mp_mem_trap=PA (0, off): one more hole, MAPPLE_TRAP_SIZE at PA, merged into the list. mapple_mem4g_report() fills it
+ * with a pattern through an uncached mapping and a thread call checks it every 30 s, to catch stray writes into RAM
+ * the VM does not own any more.
+ */
+#define MAPPLE_TRAP_SIZE    0x4000ULL
+#define MAPPLE_TRAP_BYTE    0xa5
+#define MAPPLE_TRAP_PERIOD  30              /* s */
+#define MAPPLE_TRAP_LOGS    16
+
+SECURITY_READ_ONLY_LATE(static pmap_paddr_t) mapple_trap_pa;
+SECURITY_READ_ONLY_LATE(static const char *) mapple_trap_skipped;
+
+static void
+mapple_trap_add(boot_args *args)
+{
+	uint64_t pa = 0;
+	pmap_paddr_t b, e;
+	unsigned int n = mapple_hole_count, i, j;
+
+	if (!PE_parse_boot_argn("mp_mem_trap", &pa, sizeof(pa)) || pa == 0) {
+		return;
+	}
+	b = pa;
+	e = pa + MAPPLE_TRAP_SIZE;
+	if ((b & PAGE_MASK) || b < gPhysBase || e > gPhysBase + mem_size) {
+		mapple_trap_skipped = "not a page in RAM";
+		return;
+	}
+	/* the boot allocations start at topOfKernelData and stay well under 32 MiB */
+	if (b < args->topOfKernelData + (32ULL << 20)) {
+		mapple_trap_skipped = "under the kernel's boot allocations";
+		return;
+	}
+	if (n == MAPPLE_HOLES_MAX) {
+		mapple_trap_skipped = "hole list full";
+		return;
+	}
+	/* insert in order, then merge what touches or overlaps, as the shim does */
+	for (i = 0; i < n && mapple_holes[i][0] < b; i++) {
+	}
+	for (j = n; j > i; j--) {
+		mapple_holes[j][0] = mapple_holes[j - 1][0];
+		mapple_holes[j][1] = mapple_holes[j - 1][1];
+	}
+	mapple_holes[i][0] = b;
+	mapple_holes[i][1] = e;
+	n++;
+	for (i = 0, j = 1; j < n; j++) {
+		if (mapple_holes[j][0] <= mapple_holes[i][1]) {
+			mapple_holes[i][1] = MAX(mapple_holes[i][1], mapple_holes[j][1]);
+		} else {
+			i++;
+			mapple_holes[i][0] = mapple_holes[j][0];
+			mapple_holes[i][1] = mapple_holes[j][1];
+		}
+	}
+	mapple_hole_count = i + 1;
+	mapple_hole_bytes = 0;
+	for (i = 0; i < mapple_hole_count; i++) {
+		mapple_hole_bytes += mapple_holes[i][1] - mapple_holes[i][0];
+	}
+	mapple_trap_pa = b;
+}
+
+static volatile uint64_t *mapple_trap_va;
+static uint64_t mapple_trap_seen[MAPPLE_TRAP_SIZE / 8];
+static thread_call_t mapple_trap_call;
+static unsigned int mapple_trap_scans, mapple_trap_logs;
+
+static void
+mapple_trap_scan(__unused thread_call_param_t p0, __unused thread_call_param_t p1)
+{
+	unsigned int words = 0, bytes = 0, first = 0, shown = 0;
+	uint64_t vals[4][2];
+
+	mapple_trap_scans++;
+	for (unsigned int w = 0; w < MAPPLE_TRAP_SIZE / 8; w++) {
+		uint64_t v = mapple_trap_va[w], old = mapple_trap_seen[w];
+		if (v == old) {
+			continue;
+		}
+		if (words++ == 0) {
+			first = w * 8;
+		}
+		for (uint64_t x = v ^ old; x != 0; x >>= 8) {
+			bytes += (x & 0xff) != 0;
+		}
+		if (shown < 4) {
+			vals[shown][0] = w * 8;
+			vals[shown][1] = v;
+			shown++;
+		}
+		mapple_trap_seen[w] = v;
+	}
+	if (words != 0 && mapple_trap_logs < MAPPLE_TRAP_LOGS) {
+		mapple_trap_logs++;
+		printf("mp_mem_trap: CHANGED at scan %u (~%u s): %u words, %u bytes, first at +0x%x\n", mapple_trap_scans,
+		    mapple_trap_scans * MAPPLE_TRAP_PERIOD, words, bytes, first);
+		for (unsigned int k = 0; k < shown; k++) {
+			printf("mp_mem_trap:   +0x%04llx = 0x%016llx\n", vals[k][0], vals[k][1]);
+		}
+	} else if (mapple_trap_scans % 20 == 0) {
+		printf("mp_mem_trap: %u scans, %u changes logged\n", mapple_trap_scans, mapple_trap_logs);
+	}
+	uint64_t deadline;
+	clock_interval_to_deadline(MAPPLE_TRAP_PERIOD, NSEC_PER_SEC, &deadline);
+	thread_call_enter_delayed(mapple_trap_call, deadline);
+}
+
+static void
+mapple_trap_start(void)
+{
+	if (mapple_trap_skipped != NULL) {
+		printf("mp_mem_trap: not set: %s\n", mapple_trap_skipped);
+		return;
+	}
+	if (mapple_trap_pa == 0) {
+		return;
+	}
+	mapple_trap_va = (volatile uint64_t *)ml_io_map(mapple_trap_pa, MAPPLE_TRAP_SIZE);
+	if (mapple_trap_va == NULL) {
+		printf("mp_mem_trap: 0x%llx could not be mapped\n", mapple_trap_pa);
+		return;
+	}
+	const uint64_t pat = 0x0101010101010101ULL * MAPPLE_TRAP_BYTE;
+	for (unsigned int w = 0; w < MAPPLE_TRAP_SIZE / 8; w++) {
+		mapple_trap_va[w] = pat;
+		mapple_trap_seen[w] = pat;
+	}
+	__builtin_arm_dsb(DSB_SY);
+	mapple_trap_call = thread_call_allocate_with_options(mapple_trap_scan, NULL, THREAD_CALL_PRIORITY_KERNEL, 0);
+	printf("mp_mem_trap: 0x%llx-0x%llx filled with 0x%02x, checked every %u s\n", mapple_trap_pa,
+	    mapple_trap_pa + MAPPLE_TRAP_SIZE - 1, MAPPLE_TRAP_BYTE, MAPPLE_TRAP_PERIOD);
+	mapple_trap_scan(NULL, NULL);
+}
+
 static void
 mapple_mem4g_init(boot_args *args)
 {
@@ -1563,6 +1702,7 @@ mapple_mem4g_init(boot_args *args)
 		prev = e;
 	}
 	mapple_hole_count = h->count;
+	mapple_trap_add(args);
 }
 
 bool
@@ -1641,6 +1781,7 @@ mapple_mem4g_report(void)
 	}
 	printf("mp_mem4g: RAM 0x%llx-0x%llx, %u holes of %llu MiB, %llu MiB for the VM\n", gPhysBase, gPhysBase + gPhysSize,
 	    mapple_hole_count, mapple_hole_bytes >> 20, max_mem >> 20);
+	mapple_trap_start();
 }
 #endif
 
