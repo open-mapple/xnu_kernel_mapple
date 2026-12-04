@@ -532,6 +532,13 @@ const char mapple_capd_path[] = "/usr/libexec/cameracaptured";
 TUNABLE(uint32_t, mapple_bluetool, "mp_bluetool", 0);
 const char mapple_bluetool_path[] = "/usr/sbin/BlueTool";
 
+/*
+ * The video encoder's library, only with mp_vcd=1: videocodecd alone gets the same answer, so dyld takes the library
+ * kern_exec.c puts into it (our H.264 encoder where VideoToolbox runs other processes' encodes).
+ */
+TUNABLE(uint32_t, mapple_vcd, "mp_vcd", 0);
+const char mapple_vcd_path[] = "/usr/libexec/videocodecd";
+
 static bool
 mapple_runs(proc_t p, const char *exec)
 {
@@ -606,7 +613,8 @@ amfi_stub_syscall(struct proc *p, int call, user_addr_t arg)
 #else
 	if (!mapple_inject && !(mapple_fpd && mapple_runs(p, mapple_fpd_path)) &&
 	    !(mapple_capd && mapple_runs(p, mapple_capd_path)) &&
-	    !(mapple_bluetool && mapple_runs(p, mapple_bluetool_path))) {
+	    !(mapple_bluetool && mapple_runs(p, mapple_bluetool_path)) &&
+	    !(mapple_vcd && mapple_runs(p, mapple_vcd_path))) {
 		return ENOPOLICY;
 	}
 	uint64_t allow = AMFI_DYLD_OUTPUT_ALLOW_PATH_VARS | AMFI_DYLD_OUTPUT_ALLOW_LIBRARY_INTERPOSING |
