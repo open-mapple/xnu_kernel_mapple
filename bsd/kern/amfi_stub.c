@@ -34,6 +34,8 @@
 #include <sys/mount.h>
 #include <sys/priv.h>
 #include <sys/proc.h>
+#include <sys/random.h>
+#include <sys/sysctl.h>
 #include <sys/systm.h>
 #include <sys/ubc_internal.h>
 #include <sys/vnode.h>
@@ -444,6 +446,35 @@ mapple_sandbox_check(struct proc *p, user_addr_t arg)
 	osobject_release(profile);
 	return copyout(&yes, (user_addr_t)a.result, sizeof(yes));
 }
+
+/*
+ * security.mac.sandbox.sentinel, with mp_sbx_sentinel=1: a per-boot ".sb-%08x". libsystem_sandbox's _amkrtemp names
+ * a sandboxed process's temp file "<path><sentinel>-XXXXXX" and fails without the sysctl; ImageIO then rewrites the
+ * target in place instead of writing a temp file and renaming it, and a reader with the file mapped faults.
+ */
+static TUNABLE(uint32_t, mapple_sbx_sentinel, "mp_sbx_sentinel", 0);
+SYSCTL_DECL(_security_mac);
+SYSCTL_NODE(_security_mac, OID_AUTO, sandbox, CTLFLAG_RW | CTLFLAG_LOCKED, 0, "Sandbox");
+
+static int
+mapple_sandbox_sentinel_sysctl(__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2,
+    struct sysctl_req *req)
+{
+	static UInt32 value;
+	char s[16];
+	if (!mapple_sbx_sentinel) {
+		return ENOENT;
+	}
+	if (value == 0) {
+		UInt32 v;
+		read_random(&v, sizeof(v));
+		OSCompareAndSwap(0, v | 1, &value);
+	}
+	snprintf(s, sizeof(s), ".sb-%08x", (unsigned)value);
+	return SYSCTL_OUT(req, s, strlen(s) + 1);
+}
+SYSCTL_PROC(_security_mac_sandbox, OID_AUTO, sentinel, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED, NULL, 0,
+    mapple_sandbox_sentinel_sysctl, "A", "");
 
 static int
 mapple_sandbox_syscall(struct proc *p, int call, user_addr_t arg)
