@@ -5076,6 +5076,14 @@ retry_pagein:
 		}
 #endif
 		error = cluster_pagein(vp, upl, offset, f_offset, xsize, (off_t)fp->ff_size, ap->a_flags);
+		if (error) {
+			char pname[MAXCOMLEN + 1];
+
+			proc_selfname(pname, sizeof(pname));
+			printf("hfs: pagein error %d: fileid %u ff_size %lld ubc_size %lld f_offset %lld size %d flags 0x%x nlink %u %s\n",
+			    error, cp->c_fileid, (long long)fp->ff_size, (long long)ubc_getsize(vp), (long long)f_offset, xsize,
+			    cp->c_flag, cp->c_linkcount, pname);
+		}
 
 		/*
 		 * Keep track of blocks read.
