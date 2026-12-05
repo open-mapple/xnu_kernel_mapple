@@ -24,13 +24,15 @@
  * into each task that creates or looks it up; mappings are counted per
  * client and dropped on release or close.
  *
- *   sel 9   SetValue: struct in {u32 id, u32 ?, binary-serialized [value,
- *           key] or [dict] (merge)}, struct out u32 new generation
- *   sel 10  copy the values: struct in {u32 id, u32 0, u8 0}, struct out
- *           (descriptor, >= 16 KiB) {u32 length, u32 generation, binary
- *           serialized dictionary}
- *   sel 11  RemoveValue: struct in {u32 id, u32 ?, key, NUL} (empty key =
- *           all), struct out u32 new generation
+ *   sel 9   SetValue: struct in {u32 id, 8 bytes, binary-serialized
+ *           [value, key] or [dict] (merge) at 0xc}, struct out u32 new
+ *           generation
+ *   sel 10  copy the values: struct in {u32 id, u32 0, u32 cached, u8 0},
+ *           struct out (descriptor, >= 16 KiB) {u32 length, u32
+ *           generation, u32 0, binary serialized dictionary at 0xc}
+ *   sel 11  RemoveValue: struct in {u32 id, 8 bytes, key at 0xc, NUL}
+ *           (empty key = all), struct out u32 new generation
+ *           (MappleSurfaceValues.h)
  *   sel 27  bulk attachments: struct in 0x90 {0x74 bytes, u64 size, u64
  *           mask of changed fields, u32 id} (MappleSurfaceBulk.h), copied
  *           into the state page
@@ -46,6 +48,7 @@
 #include "MappleSurface.h"
 #include "MappleSurfaceAddress.h"
 #include "MappleSurfaceBulk.h"
+#include "MappleSurfaceValues.h"
 
 #if defined(MAPPLE_PLATFORM)
 #include <IOKit/IOService.h>
@@ -1317,7 +1320,7 @@ IOSurfaceRootUserClient::values(uint32_t selector, IOExternalMethodArguments *ar
 	}
 	uint32_t id;
 	memcpy(&id, in + (selector == kMappleSurfaceSetBulk ? MAPPLE_SURFACE_BULK_IN_ID : 0), 4);
-	MappleSurface *s = (selector == kMappleSurfaceSetBulk ? len >= MAPPLE_SURFACE_BULK_IN : len >= 8) ?
+	MappleSurface *s = (selector == kMappleSurfaceSetBulk ? len >= MAPPLE_SURFACE_BULK_IN : len > MAPPLE_SURFACE_VALUES_IN) ?
 	    mapple_surface_held(fLock, fRefs, id) : NULL;
 	if (s == NULL) {
 		IOFreeData(in, len);
@@ -1329,7 +1332,7 @@ IOSurfaceRootUserClient::values(uint32_t selector, IOExternalMethodArguments *ar
 
 	switch (selector) {
 	case kMappleSurfaceSetValue: {
-		OSObject *obj = OSUnserializeXML((const char *)in + 8, len - 8);
+		OSObject *obj = OSUnserializeXML((const char *)in + MAPPLE_SURFACE_VALUES_IN, len - MAPPLE_SURFACE_VALUES_IN);
 		OSArray *arr = OSDynamicCast(OSArray, obj);
 		OSDictionary *merge = arr && arr->getCount() == 1 ? OSDynamicCast(OSDictionary, arr->getObject(0)) : NULL;
 		OSString *key = arr && arr->getCount() == 2 ? OSDynamicCast(OSString, arr->getObject(1)) : NULL;
@@ -1371,11 +1374,11 @@ IOSurfaceRootUserClient::values(uint32_t selector, IOExternalMethodArguments *ar
 		break;
 	}
 	case kMappleSurfaceRemoveValue: {
-		char *key = (char *)in + 8;
+		char *key = (char *)in + MAPPLE_SURFACE_VALUES_IN;
 		in[len - 1] = 0;
 		IOLockLock(mapple_surface_lock);
 		if (s->values != NULL) {
-			if (len <= 9 || key[0] == 0) {
+			if (key[0] == 0) {
 				s->values->flushCollection();
 			} else {
 				s->values->removeObject(key);
@@ -1393,14 +1396,13 @@ IOSurfaceRootUserClient::values(uint32_t selector, IOExternalMethodArguments *ar
 		if (ser == NULL || dict == NULL || !dict->serialize(ser)) {
 			ret = kIOReturnNoMemory;
 		} else {
-			uint32_t n = ser->getLength(), total = 8 + n;
+			uint32_t n = ser->getLength(), total = MAPPLE_SURFACE_VALUES_OUT + n;
 			uint8_t *out = (uint8_t *)IOMallocData(total);
 			if (out == NULL) {
 				ret = kIOReturnNoMemory;
 			} else {
-				memcpy(out, &n, 4);
-				memcpy(out + 4, st + MAPPLE_SURFACE_STATE_VALUE_GEN, 4);
-				memcpy(out + 8, ser->text(), n);
+				memcpy(&gen, st + MAPPLE_SURFACE_STATE_VALUE_GEN, 4);
+				mapple_surface_values_reply(out, ser->text(), n, gen);
 				IOMemoryDescriptor *md = args->structureOutputDescriptor;   /* >= 16 KiB: out of line */
 				if (md != NULL && md->prepare() != kIOReturnSuccess) {
 					ret = kIOReturnVMError;
