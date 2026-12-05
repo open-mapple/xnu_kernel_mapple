@@ -31,8 +31,9 @@
  *           serialized dictionary}
  *   sel 11  RemoveValue: struct in {u32 id, u32 ?, key, NUL} (empty key =
  *           all), struct out u32 new generation
- *   sel 27  bulk attachments: struct in 0x88 {0x70 bytes, u64 size, u64
- *           mask of changed fields, u32 id}, copied into the state page
+ *   sel 27  bulk attachments: struct in 0x90 {0x74 bytes, u64 size, u64
+ *           mask of changed fields, u32 id} (MappleSurfaceBulk.h), copied
+ *           into the state page
  * Values live in the kernel; the state page tells every client when its
  * cache is stale: +0x20 u32 generation ((g + 2) | 1 after each change),
  * +0x28 u32 serialized size (>= 1 once anything was set), +0x30 the bulk
@@ -44,6 +45,7 @@
  */
 #include "MappleSurface.h"
 #include "MappleSurfaceAddress.h"
+#include "MappleSurfaceBulk.h"
 
 #if defined(MAPPLE_PLATFORM)
 #include <IOKit/IOService.h>
@@ -101,8 +103,6 @@ enum {
 #define MAPPLE_SURFACE_STATE_USE         0x18    /* u32 x 2: holders per category (IOSurfaceIsInUse reads the u64) */
 #define MAPPLE_SURFACE_STATE_VALUE_GEN   0x20    /* u32 */
 #define MAPPLE_SURFACE_STATE_VALUE_SIZE  0x28    /* u32 */
-#define MAPPLE_SURFACE_STATE_BULK        0x30    /* 0x70 bytes */
-#define MAPPLE_SURFACE_BULK_SIZE         0x70
 #define MAPPLE_SURFACE_MAX_VALUES        (256u << 10)    /* serialized values per surface */
 #define kIOSurfaceLockReadOnly          0x1
 #define kIOSurfaceLockAvoidSync         0x2     /* do not wait for pending GPU access: kIOReturnCannotLock instead */
@@ -1305,12 +1305,6 @@ mapple_surface_values_changed(MappleSurface *s)
 	return gen;
 }
 
-/* Bulk attachment fields: mask bit -> offset and length in the 0x70-byte block. */
-static const struct { uint8_t off, len; } mapple_surface_bulk_fields[15] = {
-	{ 0x00, 32 }, { 0x20, 16 }, { 0x30, 8 }, { 0x38, 1 }, { 0x39, 1 }, { 0x3a, 1 }, { 0x3b, 1 }, { 0x3c, 1 },
-	{ 0x3d, 1 }, { 0x3e, 1 }, { 0x3f, 1 }, { 0x40, 24 }, { 0x58, 4 }, { 0x5c, 8 }, { 0x64, 1 },
-};
-
 /* IOSurfaceSetValue(s) / RemoveValue / CopyValue / bulk attachments (selectors 9, 11, 10, 27). */
 IOReturn
 IOSurfaceRootUserClient::values(uint32_t selector, IOExternalMethodArguments *args)
@@ -1322,8 +1316,8 @@ IOSurfaceRootUserClient::values(uint32_t selector, IOExternalMethodArguments *ar
 		return ret;
 	}
 	uint32_t id;
-	memcpy(&id, in + (selector == kMappleSurfaceSetBulk ? 0x80 : 0), 4);
-	MappleSurface *s = (selector == kMappleSurfaceSetBulk ? len >= 0x84 : len >= 8) ?
+	memcpy(&id, in + (selector == kMappleSurfaceSetBulk ? MAPPLE_SURFACE_BULK_IN_ID : 0), 4);
+	MappleSurface *s = (selector == kMappleSurfaceSetBulk ? len >= MAPPLE_SURFACE_BULK_IN : len >= 8) ?
 	    mapple_surface_held(fLock, fRefs, id) : NULL;
 	if (s == NULL) {
 		IOFreeData(in, len);
@@ -1425,21 +1419,8 @@ IOSurfaceRootUserClient::values(uint32_t selector, IOExternalMethodArguments *ar
 		break;
 	}
 	case kMappleSurfaceSetBulk: {
-		uint64_t size, mask;
-		memcpy(&size, in + 0x70, 8);
-		memcpy(&mask, in + 0x78, 8);
 		IOLockLock(mapple_surface_lock);
-		for (uint32_t bit = 0; bit < 15; bit++) {
-			uint32_t off = mapple_surface_bulk_fields[bit].off, n = mapple_surface_bulk_fields[bit].len;
-			if ((mask & (1ull << bit)) && off + n <= size && off + n <= MAPPLE_SURFACE_BULK_SIZE) {
-				memcpy(st + MAPPLE_SURFACE_STATE_BULK + off, in + off, n);
-			}
-		}
-		uint32_t vsize;
-		memcpy(&vsize, st + MAPPLE_SURFACE_STATE_VALUE_SIZE, 4);
-		if (vsize == 0) {
-			mapple_surface_values_changed(s);        /* CopyAllValues returns nothing while the size is 0 */
-		}
+		mapple_surface_bulk_set(st, in);
 		IOLockUnlock(mapple_surface_lock);
 		break;
 	}
@@ -2004,18 +1985,9 @@ IOSurfaceRootUserClient::trapRemoveBulk(void *id, void *mask, void *, void *, vo
 	if (s == NULL) {
 		return kIOReturnNotFound;
 	}
-	uint64_t m = (uintptr_t)mask;
 	uint8_t *bulk = (uint8_t *)s->state->getBytesNoCopy() + MAPPLE_SURFACE_STATE_BULK;
 	IOLockLock(mapple_surface_lock);
-	if ((m & 0x3ffff) == 0x3ffff) {
-		bzero(bulk, MAPPLE_SURFACE_BULK_SIZE);  /* the framework's "all": 18 fields, 15 of them known here */
-	} else {
-		for (uint32_t bit = 0; bit < 15; bit++) {
-			if (m & (1ULL << bit)) {
-				bzero(bulk + mapple_surface_bulk_fields[bit].off, mapple_surface_bulk_fields[bit].len);
-			}
-		}
-	}
+	mapple_surface_bulk_clear(bulk, (uintptr_t)mask);
 	IOLockUnlock(mapple_surface_lock);
 	s->release();
 	return kIOReturnSuccess;
