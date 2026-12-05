@@ -3270,6 +3270,8 @@ extern uint32_t mapple_bluetool;
 extern const char mapple_bluetool_path[];
 extern uint32_t mapple_vcd;
 extern const char mapple_vcd_path[];
+extern uint32_t mapple_plsmc;
+extern const char mapple_plsmc_path[];
 #endif
 
 #if CONFIG_PERSONAS
@@ -5952,6 +5954,8 @@ bad:
 #define MAPPLE_CAPD_ENV         "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/capture.dylib"
 #define MAPPLE_BLUETOOL_ENV     "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/bluetool.dylib"
 #define MAPPLE_VCD_ENV          "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/videoencoder.dylib"
+#define MAPPLE_PLSMC_ENV        "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/MapplePLBasicSMCTrial.dylib"
+#define MAPPLE_PLSMC_SWITCH     "MAPPLE_PL_BASIC_SMC_OFF=1"
 #endif
 
 __attribute__((noinline))
@@ -5965,7 +5969,7 @@ exec_extract_strings(struct image_params *imgp)
 	user_addr_t     envv = imgp->ip_user_envv;
 #if defined(MAPPLE_PLATFORM)
 	const char *mapple_exec = imgp->ip_strings + strlen(EXECUTABLE_KEY);
-	const char *mapple_env = NULL;
+	const char *mapple_env = NULL, *mapple_env2 = NULL;
 #endif
 
 	/*
@@ -6147,9 +6151,12 @@ exec_extract_strings(struct image_params *imgp)
 		mapple_env = MAPPLE_BLUETOOL_ENV;
 	} else if (mapple_vcd && strncmp(mapple_exec, mapple_vcd_path, MAXPATHLEN) == 0) {
 		mapple_env = MAPPLE_VCD_ENV;
+	} else if (mapple_plsmc && strncmp(mapple_exec, mapple_plsmc_path, MAXPATHLEN) == 0) {
+		mapple_env = MAPPLE_PLSMC_ENV;          /* PowerLog's diagnostic, only with mp_plsmc=1, with its switch */
+		mapple_env2 = MAPPLE_PLSMC_SWITCH;
 	}
-	if (mapple_env != NULL) {
-		error = exec_add_user_string(imgp, CAST_USER_ADDR_T(mapple_env), UIO_SYSSPACE, TRUE);
+	for (const char *e = mapple_env; e != NULL; e = e == mapple_env ? mapple_env2 : NULL) {
+		error = exec_add_user_string(imgp, CAST_USER_ADDR_T(e), UIO_SYSSPACE, TRUE);
 		if (error) {
 			goto bad;
 		}

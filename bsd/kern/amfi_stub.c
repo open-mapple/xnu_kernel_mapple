@@ -570,6 +570,13 @@ const char mapple_bluetool_path[] = "/usr/sbin/BlueTool";
 TUNABLE(uint32_t, mapple_vcd, "mp_vcd", 0);
 const char mapple_vcd_path[] = "/usr/libexec/videocodecd";
 
+/*
+ * PowerLog's diagnostic, only with mp_plsmc=1: powerlogHelperd alone gets the same answer, so dyld takes the library
+ * kern_exec.c puts into it (+[PLSMCAgent supportsBasicSMC] answered false: no call into the absent libSMC).
+ */
+TUNABLE(uint32_t, mapple_plsmc, "mp_plsmc", 0);
+const char mapple_plsmc_path[] = "/usr/bin/powerlogHelperd";
+
 static bool
 mapple_runs(proc_t p, const char *exec)
 {
@@ -645,7 +652,8 @@ amfi_stub_syscall(struct proc *p, int call, user_addr_t arg)
 	if (!mapple_inject && !(mapple_fpd && mapple_runs(p, mapple_fpd_path)) &&
 	    !(mapple_capd && mapple_runs(p, mapple_capd_path)) &&
 	    !(mapple_bluetool && mapple_runs(p, mapple_bluetool_path)) &&
-	    !(mapple_vcd && mapple_runs(p, mapple_vcd_path))) {
+	    !(mapple_vcd && mapple_runs(p, mapple_vcd_path)) &&
+	    !(mapple_plsmc && mapple_runs(p, mapple_plsmc_path))) {
 		return ENOPOLICY;
 	}
 	uint64_t allow = AMFI_DYLD_OUTPUT_ALLOW_PATH_VARS | AMFI_DYLD_OUTPUT_ALLOW_LIBRARY_INTERPOSING |
