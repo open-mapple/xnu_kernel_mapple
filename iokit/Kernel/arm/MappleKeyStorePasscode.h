@@ -6,6 +6,11 @@
  *
  * The file holds two slots; each write goes to the older one with the next
  * sequence number, so a torn write leaves the other intact.
+ *
+ * A store without a valid record (missing, unreadable, corrupt) is locked and
+ * takes no passcode: it is never read as "no passcode". A new passcode is
+ * staged by 15, serialized by 3 and committed by 5 under the next generation;
+ * only 9 unlocks.
  */
 #ifndef _MAPPLE_KEYSTORE_PASSCODE_H
 #define _MAPPLE_KEYSTORE_PASSCODE_H
@@ -30,7 +35,7 @@ struct mapple_aks_rec {
 	uint8_t  salt[MAPPLE_AKS_SALT_LEN];
 	uint8_t  hash[MAPPLE_AKS_HASH_LEN];
 	uint32_t failed;        /* wrong attempts since the last right one */
-	uint32_t reserved;
+	uint32_t gen;           /* passcode generation, one up per committed change */
 	uint64_t until;         /* no attempt before this calendar second */
 	uint8_t  sum[MAPPLE_AKS_HASH_LEN];      /* HMAC-SHA256, empty key, of everything above */
 };
@@ -39,6 +44,7 @@ enum {
 	MAPPLE_AKS_OK = 0,
 	MAPPLE_AKS_WRONG,
 	MAPPLE_AKS_WAIT,
+	MAPPLE_AKS_REFUSED,     /* not in a state to take this request */
 };
 
 /* iOS's delays after the nth wrong passcode (Apple Platform Security). */
@@ -158,26 +164,127 @@ mapple_aks_check(struct mapple_aks_rec *r, const void *pw, size_t len, uint64_t 
 	return MAPPLE_AKS_WRONG;
 }
 
-/* Set (newlen > 0) or remove (newlen == 0) the passcode after checking the old one. */
-static inline int
-mapple_aks_change(struct mapple_aks_rec *r, const void *old, size_t oldlen, const void *pw, size_t newlen,
-    const uint8_t salt[MAPPLE_AKS_SALT_LEN], uint64_t now, uint64_t *wait)
-{
-	int ret = mapple_aks_check(r, old, oldlen, now, wait);
+/* The store in memory: the committed record and at most one staged change. */
+struct mapple_aks_store {
+	struct mapple_aks_rec rec;
+	bool     valid;         /* rec was read (or created) and checks out */
+	bool     locked;
+	bool     staged, serialized;
+	uint64_t stage_handle;
+	int      stage_pid;
+	uint32_t stage_gen;     /* rec.gen when staged */
+	struct mapple_aks_rec stage;
+};
 
+/* Boot, or the record (re)read: r NULL = no valid record. Locked unless valid with no passcode. */
+static inline void
+mapple_aks_restart(struct mapple_aks_store *st, const struct mapple_aks_rec *r)
+{
+	st->valid = r != NULL;
+	if (r != NULL) {
+		st->rec = *r;
+	}
+	st->locked = !st->valid || st->rec.has;
+	st->staged = st->serialized = false;
+}
+
+static inline void
+mapple_aks_lock(struct mapple_aks_store *st)
+{
+	st->locked = !st->valid || st->rec.has;
+	st->staged = st->serialized = false;
+}
+
+/* 9 and 42: the store's record counts the attempt; nothing is tried without a valid record. */
+static inline int
+mapple_aks_try(struct mapple_aks_store *st, struct mapple_aks_rec *r, const void *pw, size_t len, uint64_t now,
+    uint64_t *wait)
+{
+	*wait = 0;
+	if (!st->valid) {
+		return MAPPLE_AKS_REFUSED;
+	}
+	*r = st->rec;
+	return mapple_aks_check(r, pw, len, now, wait);
+}
+
+/*
+ * 15: stage a new passcode (newlen > 0) or its removal (newlen == 0) for handle, after checking the old one
+ * against *r (a copy of the record that counts the attempt). Only an unlocked, valid store with no change
+ * already staged takes one; clear to clear is refused.
+ */
+static inline int
+mapple_aks_stage(struct mapple_aks_store *st, struct mapple_aks_rec *r, const void *old, size_t oldlen,
+    const void *pw, size_t newlen, const uint8_t salt[MAPPLE_AKS_SALT_LEN], uint64_t now, uint64_t handle, int pid,
+    uint64_t *wait)
+{
+	int ret;
+
+	*wait = 0;
+	*r = st->rec;
+	if (!st->valid || st->locked || st->staged || (!st->rec.has && newlen == 0)) {
+		return MAPPLE_AKS_REFUSED;
+	}
+	ret = mapple_aks_check(r, old, oldlen, now, wait);
 	if (ret != MAPPLE_AKS_OK) {
 		return ret;
 	}
-	r->has = newlen > 0;
-	r->iter = MAPPLE_AKS_ITERATIONS;
-	if (r->has) {
-		memcpy(r->salt, salt, sizeof(r->salt));
-		mapple_aks_derive(pw, newlen, r->salt, sizeof(r->salt), r->iter, r->hash);
+	st->stage = *r;
+	st->stage.has = newlen > 0;
+	st->stage.iter = MAPPLE_AKS_ITERATIONS;
+	if (st->stage.has) {
+		memcpy(st->stage.salt, salt, sizeof(st->stage.salt));
+		mapple_aks_derive(pw, newlen, st->stage.salt, sizeof(st->stage.salt), st->stage.iter, st->stage.hash);
 	} else {
-		cc_clear(sizeof(r->salt), r->salt);
-		cc_clear(sizeof(r->hash), r->hash);
+		cc_clear(sizeof(st->stage.salt), st->stage.salt);
+		cc_clear(sizeof(st->stage.hash), st->stage.hash);
 	}
+	st->staged = true;
+	st->serialized = false;
+	st->stage_handle = handle;
+	st->stage_pid = pid;
+	st->stage_gen = st->rec.gen;
 	return MAPPLE_AKS_OK;
+}
+
+/* 3 on the staged handle. */
+static inline bool
+mapple_aks_serialize(struct mapple_aks_store *st, uint64_t handle)
+{
+	if (!st->staged || handle != st->stage_handle) {
+		return false;
+	}
+	st->serialized = true;
+	return true;
+}
+
+/*
+ * 5 on the staged handle: the record to write durably before answering, under the next generation. The same
+ * process, serialized, still unlocked, no delay running and no commit since the stage.
+ */
+static inline int
+mapple_aks_commit(struct mapple_aks_store *st, uint64_t handle, int pid, uint64_t now, struct mapple_aks_rec *out)
+{
+	if (!st->valid || !st->staged || !st->serialized || st->locked || handle != st->stage_handle ||
+	    pid != st->stage_pid || st->rec.gen != st->stage_gen || st->rec.until > now) {
+		return MAPPLE_AKS_REFUSED;
+	}
+	*out = st->stage;
+	out->gen = st->rec.gen + 1;
+	out->failed = 0;
+	out->until = 0;
+	return MAPPLE_AKS_OK;
+}
+
+/* After 5's write: written (the new record) or not (the old one stays). Either way the stage is gone. */
+static inline void
+mapple_aks_committed(struct mapple_aks_store *st, const struct mapple_aks_rec *r)
+{
+	if (r != NULL) {
+		st->rec = *r;
+	}
+	cc_clear(sizeof(st->stage), &st->stage);
+	st->staged = st->serialized = false;
 }
 
 /* The first item of aks_pack_data's buffer: u32 count, then u32 length + bytes padded to 4, per item. */

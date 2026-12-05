@@ -15,6 +15,10 @@
  * /private/var/keybags/mapple.kb. Without a Secure Enclave nothing is
  * hardware-bound and no data is encrypted under it: it locks the UI only.
  *
+ * Without a valid mapple.kb the device is locked and takes no passcode.
+ * mp_aks_init=1 writes a clear record (no passcode) when the file does not
+ * exist yet; it never replaces one that exists.
+ *
  * Every call is logged (selector, caller, argument shapes, result) so the
  * next selectors the system needs show up on the console; unknown ones fail
  * with kIOReturnUnsupported.
@@ -96,8 +100,9 @@ enum {
 #define MAPPLE_AKS_MSG_FIRST     0xe3ffd00f
 
 static IOLock *gAKSLock;
-static struct mapple_aks_rec gAKSRec;
-static bool gAKSLoaded, gAKSLocked, gAKSBeenUnlocked;
+static struct mapple_aks_store gAKS;
+#define gAKSRec gAKS.rec
+static bool gAKSLoaded, gAKSBeenUnlocked, gAKSComplained;
 static IOService *gAKSService;
 
 static uint64_t
@@ -110,7 +115,13 @@ mapple_aks_now(void)
 	return sec;
 }
 
-/* Read the record once; a missing file is no passcode. Called with gAKSLock held. */
+static int mapple_aks_save(struct mapple_aks_rec *r);
+
+/*
+ * Read the record. Until a valid one is read the store stays locked and the read is tried again at the next
+ * call (the data volume may not be mounted yet); a file without a valid record stays locked for good.
+ * Called with gAKSLock held.
+ */
 static void
 mapple_aks_load(void)
 {
@@ -119,6 +130,7 @@ mapple_aks_load(void)
 	vfs_context_t ctx = vfs_context_kernel();
 	vnode_t vp = NULLVP;
 	int resid = 0, err;
+	uint32_t init = 0;
 
 	if (gAKSLoaded) {
 		return;
@@ -130,21 +142,36 @@ mapple_aks_load(void)
 		    vfs_context_ucred(ctx), &resid, vfs_context_proc(ctx));
 		vnode_close(vp, FREAD, ctx);
 	}
-	if (err != 0 && err != ENOENT) {
-		IOLog("AKS: %s: error %d, trying again at the next call\n", MAPPLE_AKS_FILE, err);
+	if (err == ENOENT && PE_parse_boot_argn("mp_aks_init", &init, sizeof(init)) && init != 0) {
+		struct mapple_aks_rec clear;
+		bzero(&clear, sizeof(clear));
+		if (mapple_aks_save(&clear) == 0) {
+			IOLog("AKS: %s created, no passcode\n", MAPPLE_AKS_FILE);
+			mapple_aks_restart(&gAKS, &clear);
+			gAKSLoaded = true;
+			gAKSBeenUnlocked = true;
+			return;
+		}
+	}
+	if (err != 0) {
+		if (!gAKSComplained) {
+			IOLog("AKS: %s: error %d: locked, trying again at each call\n", MAPPLE_AKS_FILE, err);
+			gAKSComplained = true;
+		}
+		mapple_aks_restart(&gAKS, NULL);
 		return;
 	}
 	gAKSLoaded = true;
 	r = mapple_aks_rec_pick(slot);
-	if (r != NULL) {
-		gAKSRec = *r;
-	} else if (err == 0) {
-		IOLog("AKS: %s holds no valid record: no passcode\n", MAPPLE_AKS_FILE);
-	}
+	mapple_aks_restart(&gAKS, r);
 	bzero(slot, sizeof(slot));
-	gAKSLocked = gAKSRec.has != 0;
-	gAKSBeenUnlocked = !gAKSLocked;
-	IOLog("AKS: passcode %s, %u failed attempts\n", gAKSRec.has ? "set, locked" : "not set", gAKSRec.failed);
+	gAKSBeenUnlocked = !gAKS.locked;
+	if (r == NULL) {
+		IOLog("AKS: %s holds no valid record: locked, no passcode accepted\n", MAPPLE_AKS_FILE);
+	} else {
+		IOLog("AKS: passcode %s, generation %u, %u failed attempts\n", gAKSRec.has ? "set, locked" : "not set",
+		    gAKSRec.gen, gAKSRec.failed);
+	}
 }
 
 /* Write r into the older slot. Called with gAKSLock held. */
@@ -177,8 +204,25 @@ mapple_aks_save(struct mapple_aks_rec *r)
 static uint32_t
 mapple_aks_lock_bits(void)
 {
-	return (gAKSRec.has ? 0 : MAPPLE_AKS_NO_PASSCODE) | (gAKSLocked ? MAPPLE_AKS_LOCKED : 0) |
+	return (gAKS.valid && !gAKSRec.has ? MAPPLE_AKS_NO_PASSCODE : 0) | (gAKS.locked ? MAPPLE_AKS_LOCKED : 0) |
 	       (gAKSBeenUnlocked ? MAPPLE_AKS_BEEN_UNLOCKED : 0);
+}
+
+/* Keep r's attempt count and delay, durably when they changed; false when that write failed. */
+static bool
+mapple_aks_keep_count(const struct mapple_aks_rec *r)
+{
+	struct mapple_aks_rec w;
+
+	if (r->failed == gAKSRec.failed && r->until == gAKSRec.until) {
+		return true;
+	}
+	w = *r;
+	if (mapple_aks_save(&w) != 0) {
+		return false;
+	}
+	gAKSRec = w;
+	return true;
 }
 
 /* Up to MAPPLE_AKS_SECRET_MAX bytes from the caller's address space. */
@@ -197,20 +241,29 @@ mapple_aks_copy_secret(uint64_t uaddr, uint64_t len, uint8_t *buf, size_t *outle
 
 /*
  * Check a passcode against the record; a wrong one is counted on disk before
- * the answer goes back, so a reboot does not reset the delays.
+ * the answer goes back, so a reboot does not reset the delays. If that write
+ * fails the attempt fails too, right or wrong.
  */
 static IOReturn
 mapple_aks_check_secret(const uint8_t *pw, size_t len, const char *what)
 {
-	struct mapple_aks_rec r = gAKSRec;
+	struct mapple_aks_rec r;
 	uint64_t wait, t0 = mach_absolute_time(), ns;
-	int ret = mapple_aks_check(&r, pw, len, mapple_aks_now(), &wait);
+	int ret = mapple_aks_try(&gAKS, &r, pw, len, mapple_aks_now(), &wait);
 
 	absolutetime_to_nanoseconds(mach_absolute_time() - t0, &ns);
-	if (r.failed != gAKSRec.failed || r.until != gAKSRec.until) {
-		mapple_aks_save(&r);
+	if (ret == MAPPLE_AKS_REFUSED) {
+		IOLog("AKS: %s: no valid record, refused\n", what);
+		return kIOReturnNotPermitted;
 	}
-	gAKSRec = r;
+	if (!mapple_aks_keep_count(&r)) {
+		if (ret != MAPPLE_AKS_OK) {
+			gAKSRec.failed = r.failed;      /* in memory at least */
+			gAKSRec.until = r.until;
+		}
+		IOLog("AKS: %s: attempt count not saved, refused\n", what);
+		return kIOReturnIOError;
+	}
 	if (gAKSRec.has) {
 		IOLog("AKS: %s: %s, %u failed, %llu s to wait (%llu ms)\n", what,
 		    ret == MAPPLE_AKS_OK ? "right" : ret == MAPPLE_AKS_WRONG ? "wrong" : "waiting", r.failed, wait, ns / 1000000);
@@ -236,7 +289,7 @@ mapple_aks_unlock(IOExternalMethodArguments *args)
 	}
 	cc_clear(sizeof(pw), pw);
 	if (ret == kIOReturnSuccess) {
-		gAKSLocked = false;
+		gAKS.locked = false;
 		gAKSBeenUnlocked = true;
 	}
 	return ret;
@@ -267,20 +320,21 @@ mapple_aks_verify(IOExternalMethodArguments *args)
 /*
  * aks_change_secret_se(handle, flags, -, old, old length, new, new length): an
  * empty new passcode removes it. With flags bit 2 keybagd asks for a new bag
- * handle, then saves it, makes it the system bag and unloads the old one; the
- * record is already final here, those steps only have to succeed.
+ * handle, saves it (3), makes it the system bag (5) and unloads the old one
+ * (4). Here 15 only stages the change on that handle; 5 commits it.
  */
 static IOReturn
 mapple_aks_change_secret(IOExternalMethodArguments *args)
 {
 	uint8_t old[MAPPLE_AKS_SECRET_MAX], pw[MAPPLE_AKS_SECRET_MAX], salt[MAPPLE_AKS_SALT_LEN];
-	struct mapple_aks_rec r = gAKSRec;
+	struct mapple_aks_rec r;
 	size_t oldlen = 0, len = 0;
 	uint64_t wait;
 	IOReturn ret;
 	int res;
 
-	if (args->scalarInputCount < 7) {
+	if (args->scalarInputCount < 7 || args->scalarOutputCount < 1 ||
+	    args->scalarInput[0] != MAPPLE_AKS_SYSTEM_HANDLE || (args->scalarInput[1] & 4) == 0) {
 		return kIOReturnBadArgument;
 	}
 	ret = mapple_aks_copy_secret(args->scalarInput[3], args->scalarInput[4], old, &oldlen);
@@ -288,33 +342,76 @@ mapple_aks_change_secret(IOExternalMethodArguments *args)
 		ret = mapple_aks_copy_secret(args->scalarInput[5], args->scalarInput[6], pw, &len);
 	}
 	if (ret != kIOReturnSuccess) {
+		cc_clear(sizeof(old), old);
+		cc_clear(sizeof(pw), pw);
 		return ret;
 	}
 	read_random(salt, sizeof(salt));
-	res = mapple_aks_change(&r, old, oldlen, pw, len, salt, mapple_aks_now(), &wait);
+	res = mapple_aks_stage(&gAKS, &r, old, oldlen, pw, len, salt, mapple_aks_now(), MAPPLE_AKS_SYSTEM_HANDLE + 1,
+	    proc_selfpid(), &wait);
 	cc_clear(sizeof(old), old);
 	cc_clear(sizeof(pw), pw);
-	if (res == MAPPLE_AKS_OK) {
-		if (mapple_aks_save(&r) != 0) {
-			return kIOReturnIOError;
-		}
-		gAKSRec = r;
-		gAKSLocked = false;
-		gAKSBeenUnlocked = true;
-		IOLog("AKS: passcode %s\n", r.has ? "set" : "removed");
-	} else {
-		if (r.failed != gAKSRec.failed) {
-			mapple_aks_save(&r);
-		}
-		gAKSRec = r;
-		IOLog("AKS: change passcode: old one %s, %u failed, %llu s to wait\n",
-		    res == MAPPLE_AKS_WRONG ? "wrong" : "not tried", r.failed, wait);
+	cc_clear(sizeof(salt), salt);
+	if (res != MAPPLE_AKS_REFUSED && !mapple_aks_keep_count(&r)) {
+		mapple_aks_committed(&gAKS, NULL);
+		IOLog("AKS: change passcode: attempt count not saved, refused\n");
+		return kIOReturnIOError;
+	}
+	if (res != MAPPLE_AKS_OK) {
+		IOLog("AKS: change passcode: %s, %u failed, %llu s to wait\n", res == MAPPLE_AKS_WRONG ? "old one wrong" :
+		    res == MAPPLE_AKS_WAIT ? "waiting" : "refused", gAKSRec.failed, wait);
 		return kIOReturnNotPermitted;
 	}
-	if (args->scalarOutputCount >= 1) {
-		args->scalarOutput[0] = (args->scalarInput[1] & 4) ? args->scalarInput[0] + 1 : args->scalarInput[0];
-		args->scalarOutputCount = 1;
+	args->scalarOutput[0] = gAKS.stage_handle;
+	args->scalarOutputCount = 1;
+	IOLog("AKS: passcode %s staged\n", len > 0 ? "change" : "removal");
+	return kIOReturnSuccess;
+}
+
+/* aks_save_bag(handle): a blob keybagd keeps in systembag.kb, naming the generation it stands for. */
+static IOReturn
+mapple_aks_save_bag(IOExternalMethodArguments *args)
+{
+	uint8_t blob[12] = { 'M', 'A', 'P', 'P', 'L', 'E', 'K', 'B' };
+	uint64_t handle = args->scalarInputCount > 0 ? args->scalarInput[0] : MAPPLE_AKS_SYSTEM_HANDLE;
+	uint32_t gen;
+
+	args->scalarOutputCount = 0;
+	if (handle == MAPPLE_AKS_SYSTEM_HANDLE) {
+		gen = gAKSRec.gen;
+	} else if (mapple_aks_serialize(&gAKS, handle)) {
+		gen = gAKSRec.gen + 1;
+	} else {
+		return kIOReturnBadArgument;
 	}
+	memcpy(blob + 8, &gen, sizeof(gen));
+	return mapple_aks_write_out(args, blob, sizeof(blob));
+}
+
+/* aks_set_system(handle, ...): the staged change becomes the passcode, written durably before the answer. */
+static IOReturn
+mapple_aks_set_system(IOExternalMethodArguments *args)
+{
+	struct mapple_aks_rec r;
+	uint64_t handle = args->scalarInputCount > 0 ? args->scalarInput[0] : MAPPLE_AKS_SYSTEM_HANDLE;
+
+	args->scalarOutputCount = 0;
+	if (handle == MAPPLE_AKS_SYSTEM_HANDLE) {
+		return kIOReturnSuccess;        /* already the system bag */
+	}
+	if (mapple_aks_commit(&gAKS, handle, proc_selfpid(), mapple_aks_now(), &r) != MAPPLE_AKS_OK) {
+		IOLog("AKS: set system bag %llu: nothing staged for it, refused\n", handle);
+		mapple_aks_committed(&gAKS, NULL);
+		return kIOReturnNotPermitted;
+	}
+	if (mapple_aks_save(&r) != 0) {
+		mapple_aks_committed(&gAKS, NULL);
+		cc_clear(sizeof(r), &r);
+		return kIOReturnIOError;
+	}
+	mapple_aks_committed(&gAKS, &r);
+	cc_clear(sizeof(r), &r);
+	IOLog("AKS: passcode %s, generation %u\n", gAKSRec.has ? "set" : "removed", gAKSRec.gen);
 	return kIOReturnSuccess;
 }
 
@@ -440,9 +537,9 @@ mapple_aks_device_state(IOExternalMethodArguments *args)
 		uint32_t value;
 	} fields[] = {
 		{ "ss", mapple_aks_lock_bits() },
-		{ "sls", (uint32_t)(!gAKSRec.has ? MAPPLE_MKB_DISABLED : gAKSLocked ? MAPPLE_MKB_LOCKED : MAPPLE_MKB_UNLOCKED) },
+		{ "sls", (uint32_t)(gAKS.locked ? MAPPLE_MKB_LOCKED : !gAKSRec.has ? MAPPLE_MKB_DISABLED : MAPPLE_MKB_UNLOCKED) },
 		{ "sb", gAKSRec.until > now ? (uint32_t)MIN(gAKSRec.until - now, mapple_aks_delay(gAKSRec.failed)) : 0 },
-		{ "sfa", gAKSRec.failed }, { "sgs", 0 }, { "sas", 0 }, { "sgpe", 0 }, { "srcd", 0 },
+		{ "sfa", gAKSRec.failed }, { "sgs", gAKSRec.gen }, { "sas", 0 }, { "sgpe", 0 }, { "srcd", 0 },
 	};
 	uint8_t buf[160];
 	uint32_t n = 2;
@@ -585,12 +682,23 @@ AppleKeyStoreUserClient::externalMethod(uint32_t selector, IOExternalMethodArgum
 	uint32_t bits = mapple_aks_lock_bits(), failed = gAKSRec.failed;
 	uint64_t until = gAKSRec.until;
 	switch (selector) {
-	case kAKSOpen:
 	case kAKSUnloadBag:
+		/* the staged handle once 5 is done or abandoned; the system bag is never unloaded */
+		args->scalarOutputCount = 0;
+		if (gAKS.staged && arg0 == gAKS.stage_handle) {
+			mapple_aks_committed(&gAKS, NULL);
+		}
+		break;
 	case kAKSSetSystem:
-	case kAKSChangeSecretEpilogue:
+		ret = mapple_aks_set_system(args);
+		break;
 	case kAKSUnlockBag:
 	case kAKSLockBag:
+		/* never asked for on this system; a bag cannot be unlocked here without the passcode */
+		ret = kIOReturnUnsupported;
+		break;
+	case kAKSOpen:
+	case kAKSChangeSecretEpilogue:
 	case kAKSAssertDrop:
 	case kAKSAssertConsume:
 	case kAKSUnloadSessionBags:
@@ -603,12 +711,12 @@ AppleKeyStoreUserClient::externalMethod(uint32_t selector, IOExternalMethodArgum
 		 * taken on a locked one. SpringBoard stays authenticated while its grace assertion (type 2) holds.
 		 */
 		args->scalarOutputCount = 0;
-		ret = gAKSRec.has && gAKSLocked ? kIOReturnNotPermitted : kIOReturnSuccess;
+		ret = gAKS.locked ? kIOReturnNotPermitted : kIOReturnSuccess;
 		break;
 	case kAKSLockDevice:
 	case kAKSLockDeviceNow:
 		args->scalarOutputCount = 0;
-		gAKSLocked = gAKSRec.has != 0;
+		mapple_aks_lock(&gAKS);
 		break;
 	case kAKSUnlockDevice:
 		ret = mapple_aks_unlock(args);
@@ -620,9 +728,7 @@ AppleKeyStoreUserClient::externalMethod(uint32_t selector, IOExternalMethodArgum
 		ret = mapple_aks_change_secret(args);
 		break;
 	case kAKSSaveBag:
-		/* keybagd keeps this in systembag.kb; the record lives in MAPPLE_AKS_FILE. */
-		args->scalarOutputCount = 0;
-		ret = mapple_aks_write_out(args, (const uint8_t *)"MAPPLEKB", 8);
+		ret = mapple_aks_save_bag(args);
 		break;
 	case kAKSGetSystem:
 		if (out_scalars < 1) {
