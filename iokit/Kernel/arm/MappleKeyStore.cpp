@@ -298,7 +298,11 @@ mapple_aks_unlock(IOExternalMethodArguments *args)
 static IOReturn mapple_aks_read_in(IOExternalMethodArguments *args, uint8_t *buf, uint32_t *len);
 static IOReturn mapple_aks_write_out(IOExternalMethodArguments *args, const uint8_t *buf, uint32_t len);
 
-/* aks_verify_password(handle, {passcode, context}): checks without unlocking. */
+/*
+ * aks_verify_password(handle, {passcode, context}): checks without unlocking.
+ * iOS 16 sends the packed data as the structure input; iOS 18 sends handle,
+ * flags, its address and its length as scalars.
+ */
 static IOReturn
 mapple_aks_verify(IOExternalMethodArguments *args)
 {
@@ -308,7 +312,14 @@ mapple_aks_verify(IOExternalMethodArguments *args)
 	IOReturn ret;
 
 	args->scalarOutputCount = 0;
-	ret = mapple_aks_read_in(args, buf, &len);
+	if (args->scalarInputCount >= 4 && args->structureInputDescriptor == NULL && args->structureInputSize == 0) {
+		uint64_t uaddr = args->scalarInput[2], n = args->scalarInput[3];
+		ret = (n == 0 || n > sizeof(buf) || uaddr == 0 || copyin((user_addr_t)uaddr, buf, (vm_size_t)n) != 0) ?
+		    kIOReturnBadArgument : kIOReturnSuccess;
+		len = (uint32_t)n;
+	} else {
+		ret = mapple_aks_read_in(args, buf, &len);
+	}
 	if (ret == kIOReturnSuccess) {
 		ret = mapple_aks_first_item(buf, len, &pw, &pwlen) ? mapple_aks_check_secret(pw, pwlen, "verify") :
 		    kIOReturnBadArgument;
