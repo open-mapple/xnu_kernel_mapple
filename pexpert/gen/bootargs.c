@@ -27,6 +27,15 @@
  */
 #include <pexpert/pexpert.h>
 #include <pexpert/device_tree.h>
+#if defined(__arm64__)
+#include <pexpert/arm64/board_config.h>
+#endif
+
+/* The board's own defaults: an arg the boot line doesn't carry is looked up here. */
+#ifndef MAPPLE_BOARD_BOOT_ARGS
+#define MAPPLE_BOARD_BOOT_ARGS ""
+#endif
+static char pe_board_boot_args[] = MAPPLE_BOARD_BOOT_ARGS;
 
 #if defined(CONFIG_XNUPOST)
 #include <tests/xnupost.h>
@@ -211,14 +220,15 @@ PE_parse_boot_argn_alias(
 	void            *arg_ptr,
 	int                     max_len)
 {
-	if (PE_parse_boot_argn(arg_string, arg_ptr, max_len)) {
+	/* both names on the boot line before the board's line, so an old name on the line still overrides */
+	if (PE_parse_boot_argn_internal(PE_boot_args(), arg_string, arg_ptr, max_len, FALSE)) {
 		return TRUE;
 	}
-	if (PE_parse_boot_argn(old_string, arg_ptr, max_len)) {
+	if (PE_parse_boot_argn_internal(PE_boot_args(), old_string, arg_ptr, max_len, FALSE)) {
 		boot_arg_renamed(old_string, arg_string);
 		return TRUE;
 	}
-	return FALSE;
+	return PE_parse_boot_argn_internal(pe_board_boot_args, arg_string, arg_ptr, max_len, FALSE);
 }
 
 boolean_t
@@ -228,14 +238,14 @@ PE_parse_boot_arg_str_alias(
 	char            *arg_ptr,
 	int                     size)
 {
-	if (PE_parse_boot_arg_str(arg_string, arg_ptr, size)) {
+	if (PE_parse_boot_argn_internal(PE_boot_args(), arg_string, arg_ptr, size, TRUE)) {
 		return TRUE;
 	}
-	if (PE_parse_boot_arg_str(old_string, arg_ptr, size)) {
+	if (PE_parse_boot_argn_internal(PE_boot_args(), old_string, arg_ptr, size, TRUE)) {
 		boot_arg_renamed(old_string, arg_string);
 		return TRUE;
 	}
-	return FALSE;
+	return PE_parse_boot_argn_internal(pe_board_boot_args, arg_string, arg_ptr, size, TRUE);
 }
 
 boolean_t
@@ -244,7 +254,8 @@ PE_parse_boot_argn(
 	void            *arg_ptr,
 	int                     max_len)
 {
-	return PE_parse_boot_argn_internal(PE_boot_args(), arg_string, arg_ptr, max_len, FALSE);
+	return PE_parse_boot_argn_internal(PE_boot_args(), arg_string, arg_ptr, max_len, FALSE) ||
+	       PE_parse_boot_argn_internal(pe_board_boot_args, arg_string, arg_ptr, max_len, FALSE);
 }
 
 boolean_t
@@ -264,7 +275,8 @@ PE_parse_boot_arg_str(
 	char            *arg_ptr,
 	int                     strlen)
 {
-	return PE_parse_boot_argn_internal(PE_boot_args(), arg_string, arg_ptr, strlen, TRUE);
+	return PE_parse_boot_argn_internal(PE_boot_args(), arg_string, arg_ptr, strlen, TRUE) ||
+	       PE_parse_boot_argn_internal(pe_board_boot_args, arg_string, arg_ptr, strlen, TRUE);
 }
 
 #if defined(CONFIG_XNUPOST)
