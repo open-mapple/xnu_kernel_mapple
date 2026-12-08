@@ -14,6 +14,7 @@ iokit/Kernel/arm/MapplePlatformExpert.cpp                         optional iokit
 iokit/Kernel/arm/MappleCPU.cpp                                    optional iokitcpp
 iokit/Kernel/arm/MappleEntitlements.cpp                           optional iokitcpp
 iokit/Kernel/arm/MappleKeyStore.cpp                               optional iokitcpp
+iokit/Kernel/arm/MappleCredentialManager.cpp                      optional iokitcpp
 iokit/Kernel/arm/MappleWatchdog.cpp                               optional iokitcpp
 iokit/Kernel/arm/MappleAMFI.cpp                                   optional iokitcpp
 iokit/Kernel/arm/MappleSurface.cpp                                optional iokitcpp

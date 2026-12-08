@@ -271,6 +271,24 @@ mapple_aks_check_secret(const uint8_t *pw, size_t len, const char *what)
 	return ret == MAPPLE_AKS_OK ? kIOReturnSuccess : kIOReturnNotPermitted;
 }
 
+/* The credential manager's check of a passcode it is asked to hold: as verify, counted the same way. */
+int mapple_aks_check_passcode(const uint8_t *pw, size_t len);
+
+int
+mapple_aks_check_passcode(const uint8_t *pw, size_t len)
+{
+	IOReturn ret;
+
+	if (gAKSLock == NULL) {
+		return -1;
+	}
+	IOLockLock(gAKSLock);
+	mapple_aks_load();
+	ret = mapple_aks_check_secret(pw, len, "credential");
+	IOLockUnlock(gAKSLock);
+	return ret == kIOReturnSuccess ? 0 : -1;
+}
+
 /* aks_unlock_device(handle, passcode, length) */
 static IOReturn
 mapple_aks_unlock(IOExternalMethodArguments *args)
