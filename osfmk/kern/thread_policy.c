@@ -404,6 +404,14 @@ thread_policy_set_internal(
 		info = (thread_time_constraint_with_priority_policy_t)policy_info;
 
 
+		/*
+		 * The audio HAL asks for its whole I/O cycle as computation; with the lock screen's buffer that is
+		 * 85 ms. Clamp it to the maximum instead of refusing the thread.
+		 */
+		if (info->computation > max_rt_quantum && info->constraint >= max_rt_quantum) {
+			info->computation = max_rt_quantum;
+		}
+
 		if (info->constraint < info->computation ||
 		    info->computation > max_rt_quantum ||
 		    info->computation < min_rt_quantum) {
