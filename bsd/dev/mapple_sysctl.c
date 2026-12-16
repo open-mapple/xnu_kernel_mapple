@@ -36,6 +36,7 @@ extern int mapple_ufs_bootargs(const char *part, char *cmdline, size_t len);    
 extern int mapple_ufs_bootfile(bool write, uint64_t base, char *cmdline, size_t len);     /* bsd/dev/mapple_ufs.c, 0180 */
 extern uint64_t mapple_bootrec_hash(const char *s);
 extern int mapple_ufs_bootrec_raw(bool write, uint8_t *blk);                          /* bsd/dev/mapple_ufs.c, 0180 */
+extern int mapple_ufs_testerlog(const char *text, size_t len);
 
 #define VL_CMD_MAX      256
 #define VL_REPLY_MAX    8192
@@ -393,6 +394,39 @@ SYSCTL_PROC(_kern, OID_AUTO, mapple_bootrec, CTLTYPE_OPAQUE | CTLFLAG_RW | CTLFL
     0, 0, sysctl_mapple_bootrec, "-", "MAPPLEBR record, raw 4 KiB block (0180)");
 SYSCTL_PROC(_kern, OID_AUTO, viva_bootrec, CTLTYPE_OPAQUE | CTLFLAG_RW | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
     0, 0, sysctl_mapple_bootrec, "-", "old name of kern.mapple_bootrec (goes at release 1)");
+
+/* kern.mapple_testerlog: root writes one text record, at most 2048 bytes, into the tester log (mapple_testerlog_write.h). */
+#define TESTERLOG_MAX   2048
+
+static int
+sysctl_mapple_testerlog SYSCTL_HANDLER_ARGS
+{
+#pragma unused(oidp, arg1, arg2)
+	if (req->newptr == USER_ADDR_NULL) {
+		return EPERM;
+	}
+	if (!kauth_cred_issuser(kauth_cred_get())) {
+		return EPERM;
+	}
+	if (req->newlen == 0 || req->newlen > TESTERLOG_MAX + 1) {
+		return req->newlen == 0 ? EINVAL : EMSGSIZE;
+	}
+	size_t size = req->newlen, n = size;
+	char *text = kalloc_data(size, Z_WAITOK | Z_ZERO);
+	if (text == NULL) {
+		return ENOMEM;
+	}
+	int error = SYSCTL_IN(req, text, size);
+	if (!error) {
+		n -= text[n - 1] == 0;          /* sysctl(8) sends the string's end too */
+		error = mapple_ufs_testerlog(text, n);
+	}
+	kfree_data(text, size);
+	return error;
+}
+
+SYSCTL_PROC(_kern, OID_AUTO, mapple_testerlog, CTLTYPE_STRING | CTLFLAG_WR | CTLFLAG_LOCKED,
+    0, 0, sysctl_mapple_testerlog, "A", "one record into the tester log");
 
 SYSCTL_PROC(_kern, OID_AUTO, mapple_nextbootargs, CTLTYPE_STRING | CTLFLAG_RW | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
     0, 0, sysctl_mapple_nextbootargs, "A", "boot-args of the next boot (KA2)");

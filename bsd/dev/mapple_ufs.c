@@ -646,6 +646,8 @@ mapple_ufs_bootrec_raw(bool write, uint8_t *blk)
 	return error;
 }
 
+#include "mapple_testerlog_write.h"
+
 int
 mapple_ufs_bootfile(bool write, uint64_t base, char *cmdline, size_t len)
 {
