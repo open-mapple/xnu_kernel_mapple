@@ -1894,7 +1894,7 @@ mapple_log_reclaim(task_t task, const char *call, kern_return_t kr)
 		return;
 	}
 	pids[n] = pid;
-	printf("reclaim: %s[%d] %s -> %d\n", proc_best_name(get_bsdtask_info(task)), pid, call, kr);
+	printf("reclaim: %s[%d] %s -> %d\n", task_best_name(task), pid, call, kr);
 }
 #endif
 
