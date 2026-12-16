@@ -97,9 +97,14 @@ def show(name, part, areas):
         print('  %-40s end-%-14d .. end-%d' % (n, part - s, part - e))
 
 
-# single: userdata holds the root; split: xnusys; development: the volume up to the record's MiB (this phone)
+# single: userdata holds the root; split: xnusys, 22 GiB (earlier releases') or 27 GiB (a fresh install's), with the
+# largest volume that fits and with the release's; development: the volume up to the record's MiB (this phone)
+GiB = 1 << 30
 for name, part, vol_end in (('single', 28536995840, 28536995840 - 128 * MiB),
-                            ('split', 23623335936, 23623335936 - 128 * MiB),
+                            ('split, 22 GiB', 23623335936, 23623335936 - 128 * MiB),
+                            ('split, 22 GiB, root 20 GiB', 23623335936, 20 * GiB),
+                            ('split, 27 GiB', 28992045056, 28992045056 - 128 * MiB),
+                            ('split, 27 GiB, root 25 GiB', 28992045056, 25 * GiB),
                             ('development', 23623335936, 23623335936 - MiB)):
     areas = layout(name, part, vol_end)
     rec = [a for a in areas if a[0] == 'boot-args record'][0]
