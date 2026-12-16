@@ -36,6 +36,9 @@ k = {'UFS_BLOCK': 4096}
 k['UFS_BLOCK'] = value(define(ufs, 'UFS_BLOCK'), k)
 for n in ('BOOTREC_TAIL_BLOCKS', 'MAPPLE_LOG_SIZE', 'MAPPLE_LOG_BLOCKS'):
     k[n] = value(define(ufs, n), k)
+tlog = read(os.path.join(HERE, '..', 'bsd', 'dev', 'mapple_testerlog.h'))
+for n in ('MAPPLE_TLOG_TAIL_BLOCKS', 'MAPPLE_TLOG_BLOCKS'):
+    k[n] = value(define(tlog, n), k)
 m = re.search(r'uint64_t base = su\.first_block \+ su\.nblocks((?:\s*-\s*\w+)+);', ufs)
 if not m:
     sys.exit('mapple_tail_test: the log thread\'s base not found')
@@ -74,6 +77,8 @@ def layout(name, part, vol_end):
     rec = end - k['BOOTREC_TAIL_BLOCKS'] * k['UFS_BLOCK']
     a = [('HFS+ volume', 0, vol_end),
          ('boot-args record', rec, rec + k['UFS_BLOCK']),
+         ('tester log', end - k['MAPPLE_TLOG_TAIL_BLOCKS'] * k['UFS_BLOCK'],
+          end - (k['MAPPLE_TLOG_TAIL_BLOCKS'] - k['MAPPLE_TLOG_BLOCKS']) * k['UFS_BLOCK']),
          ('HFS+ alternate header (partition end)', end - 1024, end)]
     if vol_end <= end - i['AREAS']:
         a.append(('saved area header', end - i['AREAS'], end - i['AREAS'] + 4096))
@@ -97,6 +102,8 @@ for name, part, vol_end in (('single', 28536995840, 28536995840 - 128 * MiB),
                             ('split', 23623335936, 23623335936 - 128 * MiB),
                             ('development', 23623335936, 23623335936 - MiB)):
     areas = layout(name, part, vol_end)
+    rec = [a for a in areas if a[0] == 'boot-args record'][0]
+    check([a for a in areas if a[0] == 'tester log'][0][1] >= rec[2], name + ': the tester log after the record')
     show(name, part, areas)
     for n, s, e in areas:
         check(0 <= s < e <= part, '%s: %s outside the partition' % (name, n))
