@@ -649,15 +649,16 @@ amfi_stub_syscall(struct proc *p, int call, user_addr_t arg)
 	    AMFI_DYLD_OUTPUT_ALLOW_FAILED_LIBRARY_INSERTION | AMFI_DYLD_OUTPUT_ALLOW_LIBRARY_INTERPOSING |
 	    AMFI_DYLD_OUTPUT_ALLOW_EMBEDDED_VARS;
 #else
-	if (!mapple_inject && !(mapple_fpd && mapple_runs(p, mapple_fpd_path)) &&
-	    !(mapple_capd && mapple_runs(p, mapple_capd_path)) &&
-	    !(mapple_bluetool && mapple_runs(p, mapple_bluetool_path)) &&
-	    !(mapple_vcd && mapple_runs(p, mapple_vcd_path)) &&
-	    !(mapple_plsmc && mapple_runs(p, mapple_plsmc_path))) {
-		return ENOPOLICY;
+	/* every app finds its own Frameworks folder through @executable_path */
+	uint64_t allow = AMFI_DYLD_OUTPUT_ALLOW_AT_PATH;
+	if (mapple_inject || (mapple_fpd && mapple_runs(p, mapple_fpd_path)) ||
+	    (mapple_capd && mapple_runs(p, mapple_capd_path)) ||
+	    (mapple_bluetool && mapple_runs(p, mapple_bluetool_path)) ||
+	    (mapple_vcd && mapple_runs(p, mapple_vcd_path)) ||
+	    (mapple_plsmc && mapple_runs(p, mapple_plsmc_path))) {
+		allow |= AMFI_DYLD_OUTPUT_ALLOW_PATH_VARS | AMFI_DYLD_OUTPUT_ALLOW_LIBRARY_INTERPOSING |
+		    AMFI_DYLD_OUTPUT_ALLOW_FAILED_LIBRARY_INSERTION;
 	}
-	uint64_t allow = AMFI_DYLD_OUTPUT_ALLOW_PATH_VARS | AMFI_DYLD_OUTPUT_ALLOW_LIBRARY_INTERPOSING |
-	    AMFI_DYLD_OUTPUT_ALLOW_FAILED_LIBRARY_INSERTION;
 #endif
 	uint64_t args[2];
 	int error = copyin(arg, args, sizeof(args));
