@@ -932,6 +932,28 @@ mapple_ufs_raw_rw(struct uio *uio, bool rd)
 	return error;
 }
 
+/*
+ * MapplePlatformExpert, right before the PMIC cuts the power: the device's write cache goes to flash, which a quick
+ * shutdown (RB_QUICK) leaves to us. The lock is kept, so nothing is written after it. Waits at most 6 s for a command
+ * under way (CMD_TIMEOUT_NS is 5 s).
+ */
+void
+mapple_ufs_flush_last(void)
+{
+	if (!su.ready || !su.writable) {
+		return;
+	}
+	for (int ms = 0; !lck_mtx_try_lock(&mapple_ufs_lock); ms++) {
+		if (ms == 6000) {
+			printf("UFS: busy for 6 s, cache not flushed before the power off\n");
+			return;
+		}
+		delay_for_interval(1, NSEC_PER_MSEC);
+	}
+	int error = ufs_sync_cache();
+	printf("UFS: cache flushed before the power off: %d\n", error);
+}
+
 static int
 mapple_ufs_ioctl(__unused dev_t dev, u_long cmd, caddr_t data, __unused int flag,
     __unused struct proc *p, int is_char)

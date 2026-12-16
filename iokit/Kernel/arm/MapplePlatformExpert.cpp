@@ -25,6 +25,7 @@ public:
 
 extern "C" int mapple_rtc_read(uint64_t *secs);   /* MTKPwrap.cpp: the PMIC's RTC (MT6781 only) */
 extern "C" void mtk_pmic_poweroff(void);      /* MTKPwrap.cpp: returns only when the phone is still on */
+extern "C" void mapple_ufs_flush_last(void);      /* bsd/dev/mapple_ufs.c: the write cache to flash, then no more writes */
 extern "C" void mapple_mem4g_report(void);        /* arm_vm_init.c: mp_mem4g's holes (MT6781 only) */
 
 /* The calendar at boot from the PMIC's RTC (otherwise 1970: no TLS, every site refuses the clock). */
@@ -68,6 +69,9 @@ MapplePlatformExpert::haltRestart(unsigned int type)
 			toprgu = ml_io_map(TOPRGU_PA, 0x1000);
 		}
 		if (type == kPEHaltCPU && gMapplePowerOff == 1) {
+			if (ml_get_interrupts_enabled()) {      /* not from the debugger */
+				mapple_ufs_flush_last();
+			}
 			mtk_pmic_poweroff();            /* returns, interrupts on, only when the power is still on */
 		}
 		printf("platform: %s: the watchdog's software reset\n", type == kPEHaltCPU ? "power off" : "restart");
