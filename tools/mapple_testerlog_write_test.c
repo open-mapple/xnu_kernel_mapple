@@ -248,6 +248,22 @@ main(void)
 	assert(mapple_tlog_reset(area) >= 0 && mapple_tlog_next(area, &first) == MAPPLE_TLOG_SLOTS + 3 && first == MAPPLE_TLOG_SLOTS + 3);
 	assert(put_n(7) == 0 && has(MAPPLE_TLOG_SLOTS + 3, 7));
 
+	/* a state line: once until it changes, whatever lies between, and again once the log no longer has it */
+	fresh(0);
+#define STATE(t) mapple_ufs_testerlog_state(t, strlen(t))
+	assert(STATE("cpu: on\n") == 0 && writes == 3 && STATE("cpu: on\n") == 0 && writes == 3);
+	assert(put_n(5) == 0 && put("cpu\n") == 0 && STATE("cpu: on\n") == 0 && writes == 5);
+	assert(STATE("cpu: off, safe boot\n") == 0 && STATE("cpu: on\n") == 0 && writes == 7);
+	assert(STATE("cpu: on\n") == 0 && STATE("cp: on\n") == 0 && STATE("cpu: on\n") == 0 && writes == 8);
+	for (unsigned n = 0; n < MAPPLE_TLOG_SLOTS; n++) {
+		clock_now += TESTERLOG_SECS;
+		assert(put_n(n) == 0);
+	}
+	clock_now += TESTERLOG_SECS;
+	writes = 0;
+	assert(STATE("cpu: on\n") == 0 && writes == 1 && STATE("cpu: on\n") == 0 && writes == 1);
+	rest_same();
+
 	/* from many threads at once, on a blank area: every record whole, every number once */
 	fresh(0);
 	pthread_t t[THREADS];
