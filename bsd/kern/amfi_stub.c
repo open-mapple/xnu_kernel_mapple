@@ -543,11 +543,18 @@ mapple_in_app(proc_t p)
 
 /*
  * The Files volume library, on unless mp_fpd=0: fileproviderd alone gets the release answer below, so dyld takes the
- * library kern_exec.c puts into it (it shows FileProvider the /private/var volume as APFS). It is the one library the
- * release puts into a process. Nothing else changes.
+ * library kern_exec.c puts into it (it shows FileProvider the /private/var volume as APFS). Nothing else changes.
  */
 TUNABLE(uint32_t, mapple_fpd, "mp_fpd", 1);
 const char mapple_fpd_path[] = "/System/Library/Frameworks/FileProvider.framework/Support/fileproviderd";
+
+/*
+ * The wallpaper gallery's library, on unless mp_gallery=0: PosterBoard alone gets the same answer, so dyld takes the
+ * library kern_exec.c puts into it (the gallery's cells as still images). It is the release's, not a tweak: mp_inject
+ * and safe boot leave it as it is.
+ */
+TUNABLE(uint32_t, mapple_gallery, "mp_gallery", 1);
+const char mapple_gallery_path[] = "/Applications/PosterBoard.app/PosterBoard";
 
 /*
  * The camera's library, only with mp_capd=1: cameracaptured alone gets the same answer, so dyld takes the library
@@ -652,6 +659,7 @@ amfi_stub_syscall(struct proc *p, int call, user_addr_t arg)
 	/* every app finds its own Frameworks folder through @executable_path */
 	uint64_t allow = AMFI_DYLD_OUTPUT_ALLOW_AT_PATH;
 	if (mapple_inject || (mapple_fpd && mapple_runs(p, mapple_fpd_path)) ||
+	    (mapple_gallery && mapple_runs(p, mapple_gallery_path)) ||
 	    (mapple_capd && mapple_runs(p, mapple_capd_path)) ||
 	    (mapple_bluetool && mapple_runs(p, mapple_bluetool_path)) ||
 	    (mapple_vcd && mapple_runs(p, mapple_vcd_path)) ||

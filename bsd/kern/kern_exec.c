@@ -3264,6 +3264,8 @@ spawn_coalitions_release_all(coalition_t coal[COALITION_NUM_TYPES])
 extern uint32_t mapple_inject;                  /* bsd/kern/amfi_stub.c */
 extern uint32_t mapple_fpd;                     /* bsd/kern/amfi_stub.c */
 extern const char mapple_fpd_path[];
+extern uint32_t mapple_gallery;                 /* bsd/kern/amfi_stub.c */
+extern const char mapple_gallery_path[];
 extern uint32_t mapple_capd;
 extern const char mapple_capd_path[];
 extern uint32_t mapple_bluetool;
@@ -5950,6 +5952,9 @@ bad:
  */
 #if defined(MAPPLE_PLATFORM)
 #define MAPPLE_INJECT_ENV       "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/tweakloader.dylib"
+#define MAPPLE_INJECT_GALLERY_ENV \
+	"DYLD_INSERT_LIBRARIES=/usr/lib/mapple/tweakloader.dylib:/usr/lib/mapple/staticgallery.dylib"
+#define MAPPLE_GALLERY_ENV      "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/staticgallery.dylib"
 #define MAPPLE_FPD_ENV          "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/fpdvolume.dylib"
 #define MAPPLE_CAPD_ENV         "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/capture.dylib"
 #define MAPPLE_BLUETOOL_ENV     "DYLD_INSERT_LIBRARIES=/usr/lib/mapple/bluetool.dylib"
@@ -6138,11 +6143,14 @@ exec_extract_strings(struct image_params *imgp)
 #if defined(MAPPLE_PLATFORM)
 	/* mp_inject=1, the Mapple app's jailbreak switch: the tweak loader for programs inside an .app (SpringBoard, the
 	 * apps), never daemons, after the caller's own variables; dyld takes it only where amfi_stub.c's policy allows.
-	 * The Files volume library, on unless mp_fpd=0: into fileproviderd alone, the one library the release puts into a
-	 * process. The camera's library, only with mp_capd=1: into cameracaptured alone; the video encoder's, only with
-	 * mp_vcd=1: into videocodecd alone. */
+	 * The wallpaper gallery's library, on unless mp_gallery=0: into PosterBoard alone, beside the tweak loader there.
+	 * The Files volume library, on unless mp_fpd=0: into fileproviderd alone. The camera's library, only with
+	 * mp_capd=1: into cameracaptured alone; the video encoder's, only with mp_vcd=1: into videocodecd alone. */
+	bool mapple_gallery_here = mapple_gallery && strncmp(mapple_exec, mapple_gallery_path, MAXPATHLEN) == 0;
 	if (mapple_inject && strnstr(mapple_exec, ".app/", MAXPATHLEN)) {
-		mapple_env = MAPPLE_INJECT_ENV;
+		mapple_env = mapple_gallery_here ? MAPPLE_INJECT_GALLERY_ENV : MAPPLE_INJECT_ENV;
+	} else if (mapple_gallery_here) {
+		mapple_env = MAPPLE_GALLERY_ENV;
 	} else if (mapple_fpd && strncmp(mapple_exec, mapple_fpd_path, MAXPATHLEN) == 0) {
 		mapple_env = MAPPLE_FPD_ENV;
 	} else if (mapple_capd && strncmp(mapple_exec, mapple_capd_path, MAXPATHLEN) == 0) {
